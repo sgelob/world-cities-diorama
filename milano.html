@@ -1,0 +1,856 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Milano Diorama</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Italiana&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: full-bleed WebGL diorama; graphite panels pinned to the corners, Madonnina gold as the single accent */
+:root {
+  --ink: rgba(18, 18, 22, 0.76);
+  --line: rgba(236, 230, 220, 0.14);
+  --fg: #f2eee8;
+  --muted: #b4aea6;
+  --accent: #e4b444;      /* the Madonnina's gold */
+  --accent-ink: #1e1606;
+  --display: "Italiana", "Didot", "Bodoni 72", Georgia, serif;
+  --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: #121216; color: var(--fg); font-family: var(--body); overflow: hidden; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.panel { position: fixed; z-index: 5; background: var(--ink); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+.brand { top: calc(16px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); padding: 14px 18px; max-width: min(340px, calc(100vw - 32px)); }
+.coords { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.brand h1 { margin: 4px 0 6px; font-family: var(--display); font-weight: 400; font-size: 50px; line-height: 1; letter-spacing: 0.06em; }
+.brand h1 span { color: var(--accent); }
+.brand p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.controls { top: calc(16px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.seg { display: flex; gap: 2px; background: rgba(255,255,255,0.06); border-radius: 10px; padding: 3px; }
+.seg button, .tog { font: 600 12px/1 var(--body); color: var(--fg); background: transparent; border: 0; padding: 8px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.seg button small { display: block; font: 400 10px/1.2 var(--mono); color: var(--muted); margin-top: 3px; letter-spacing: 0.04em; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg button[aria-pressed="true"] small { color: rgba(30,22,6,0.7); }
+.row { display: flex; gap: 6px; }
+.tog { flex: 1; background: rgba(255,255,255,0.06); display: inline-flex; gap: 7px; align-items: center; justify-content: center; }
+.tog[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.tog svg { width: 13px; height: 13px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg button:hover:not([aria-pressed="true"]), .tog:hover { background: rgba(255,255,255,0.12); }
+.places { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); padding: 12px; width: 296px; max-height: calc(100vh - 240px); overflow-y: auto; scrollbar-width: thin; }
+.places h2 { margin: 2px 6px 8px; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.places ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.places li button { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: baseline; background: transparent; border: 0; color: var(--fg); padding: 6px 8px; border-radius: 8px; cursor: pointer; font: 600 13px/1.25 var(--body); }
+.places li button span { font: 400 10.5px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.places li button:hover, .places li button.active { background: rgba(228,180,68,0.16); }
+.places li button.active { color: var(--accent); }
+.hint { font: 400 10.5px/1.4 var(--mono); color: var(--muted); margin: 8px 6px 0; letter-spacing: 0.03em; }
+.note { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); padding: 12px 14px; max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--muted); transition: opacity .5s ease, transform .5s ease; }
+.note b { color: var(--fg); font-weight: 600; }
+.note .yr { font-family: var(--mono); color: var(--accent); }
+.note.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.labels { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.lbl { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap; font: 600 11.5px/1 var(--body); color: var(--fg); background: rgba(18,18,22,0.8); border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px 5px 8px; display: flex; gap: 6px; align-items: center; }
+.lbl::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.lbl::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 10px; background: rgba(242,238,232,0.55); }
+.lbl[hidden] { display: none !important; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; font: 400 12px var(--mono); color: var(--muted); letter-spacing: .08em; z-index: 1; }
+@media (max-width: 720px) {
+  .brand { padding: 10px 14px; } .brand h1 { font-size: 36px; } .brand p { display: none; }
+  .controls { top: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .seg button { flex: 1; } .tog { padding: 8px 6px; }
+  .places { bottom: auto; top: calc(96px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); width: auto; padding: 6px; max-height: none; overflow: visible; }
+  .places h2, .places .hint { display: none; }
+  .places ol { display: flex; overflow-x: auto; gap: 4px; scrollbar-width: none; }
+  .places li button { white-space: nowrap; grid-template-columns: auto; } .places li button span { display: none; }
+  .note { display: none; } .lbl { font-size: 10.5px; }
+}
+@media (max-width: 720px) and (max-height: 520px) { .places { display: none; } }
+</style>
+
+<canvas id="scene" aria-label="3D diorama of central Milan"></canvas>
+<div id="loading">Building Milano…</div>
+<div class="labels" id="labels"></div>
+
+<header class="panel brand">
+  <div class="coords">45.4642° N · 9.1900° E · 120 m s.l.m.</div>
+  <h1>Milano<span>.</span></h1>
+  <p>The Duomo's forest of spires, the Galleria, the Navigli and the city's rings around its centre, built in code and run on keyframe clips. Drag to orbit, scroll to zoom.</p>
+</header>
+
+<div class="panel controls" role="group" aria-label="Scene controls">
+  <div class="seg" role="group" aria-label="Time of day">
+    <button id="tod-day" data-tod="day" aria-pressed="false">Giorno<small>day</small></button>
+    <button id="tod-dusk" data-tod="dusk" aria-pressed="false">Tramonto<small>dusk</small></button>
+    <button id="tod-night" data-tod="night" aria-pressed="false">Notte<small>night</small></button>
+  </div>
+  <div class="row">
+    <button class="tog" id="btn-play" aria-pressed="true" title="Play or pause the keyframe clips"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg><span>Pause</span></button>
+    <button class="tog" id="btn-fog" aria-pressed="false" title="Roll in the Po Valley fog">Nebbia</button>
+    <button class="tog" id="btn-rotate" aria-pressed="true" title="Slowly orbit the city">Orbit</button>
+    <button class="tog" id="btn-labels" aria-pressed="true" title="Show landmark names">Labels</button>
+  </div>
+</div>
+
+<nav class="panel places" aria-label="Landmarks">
+  <h2>Fly to</h2>
+  <ol id="places"></ol>
+  <div class="hint">Trams circle the ring of the old canals · pigeons over Piazza del Duomo</div>
+</nav>
+
+<aside class="panel note off" id="note">
+  <b>La Madonnina.</b> Since <span class="yr">1774</span> the gilded Madonnina has stood on the Duomo's highest spire at 108.5 m. When the Pirelli Tower rose higher in 1960, a small copy of her went up on its roof, and newer towers have kept the custom.
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+'use strict';
+if (!window.THREE) { document.getElementById('loading').textContent = 'Could not load three.js'; return; }
+THREE.ColorManagement.legacyMode = false;
+
+let seed = 0x1386;   // the Duomo was begun in 1386
+function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+const pick = a => a[Math.floor(rnd() * a.length)];
+const range = (a, b) => a + rnd() * (b - a);
+const UP = new THREE.Vector3(0, 1, 0);
+
+// ---------- renderer / scene ----------
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xd6dadc, 280, 1000);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 2600);
+camera.position.set(112, 86, 132);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.target.set(-4, 8, -2);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.maxPolarAngle = 1.42; controls.minDistance = 20; controls.maxDistance = 400;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+controls.autoRotateSpeed = 0.3;
+
+const hemi = new THREE.HemisphereLight(0xe3e8ee, 0x7a705e, 0.75); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2dc, 1.5);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, near: 10, far: 480 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+sun.target.position.set(0, 0, 0); scene.add(sun, sun.target);
+
+const skyUniforms = { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } };
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+  uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = normalize(vP).y; float k = pow(clamp(h*1.6+0.08,0.0,1.0),0.55); gl_FragColor = vec4(mix(bottom, top, k),1.0); \n#include <encodings_fragment>\n }'
+})));
+const starGeo = new THREE.BufferGeometry();
+{ const p = []; for (let i = 0; i < 700; i++) { const th = rnd() * Math.PI * 2, ph = Math.acos(range(0.08, 1)); p.push(Math.sin(ph) * Math.cos(th) * 1100, Math.cos(ph) * 1100, Math.sin(ph) * Math.sin(th) * 1100); } starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+scene.add(new THREE.Points(starGeo, starMat));
+
+// ---------- helpers ----------
+const matCache = {};
+function mat(color, o) { const k = color + JSON.stringify(o || {}); if (!matCache[k]) matCache[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.88, metalness: 0 }, o || {})); return matCache[k]; }
+function mesh(geo, m, x, y, z, parent, shadow) { const o = new THREE.Mesh(geo, m); o.position.set(x || 0, y || 0, z || 0); if (shadow !== false) { o.castShadow = true; o.receiveShadow = true; } (parent || scene).add(o); return o; }
+function box(w, h, d, m, x, y, z, parent, shadow) { return mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z, parent, shadow); }
+function cyl(rt, rb, h, seg, m, x, y, z, parent) { return mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m, x, y, z, parent); }
+function flat(w, d, m, x, z, y) { const b = box(w, 0.06, d, m, x, (y || 0) + 0.03, z, null, false); b.receiveShadow = true; return b; }
+
+const BAY = 2.0, FLOOR = 2.6, NX = 8, NY = 6;
+const facade = (function () {
+  const BW = 44, BH = 66, c = document.createElement('canvas'), e = document.createElement('canvas');
+  c.width = e.width = BW * NX; c.height = e.height = BH * NY;
+  const g = c.getContext('2d'), ge = e.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); ge.fillStyle = '#000'; ge.fillRect(0, 0, e.width, e.height);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const x0 = i * BW, y0 = j * BH, ww = 15, wh = 33, wx = x0 + (BW - ww) / 2, wy = y0 + 17;
+    g.fillStyle = '#ece7de'; g.fillRect(x0, y0 + BH - 4, BW, 4);
+    g.fillStyle = '#f6f2ea'; g.fillRect(wx - 3, wy - 7, ww + 6, 4); g.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+    g.fillStyle = '#2b3138'; g.fillRect(wx, wy, ww, wh);
+    // Milanese roller shutters (tapparelle), some half down
+    const down = rnd(); if (down < 0.35) { g.fillStyle = '#7d6a55'; g.fillRect(wx, wy, ww, wh * (down < 0.15 ? 1 : 0.5)); }
+    g.fillStyle = '#5a5048'; g.fillRect(wx - 3, wy + wh + 2, ww + 6, 2);   // iron balcony line
+    if (down >= 0.35 && rnd() < 0.5) { ge.fillStyle = pick(['#ffcf7a', '#ffbe5c', '#ffe3a8', '#ffd28a']); ge.fillRect(wx + 1, wy + 1, ww - 2, wh - 2); }
+  }
+  const map = new THREE.CanvasTexture(c), emi = new THREE.CanvasTexture(e);
+  [map, emi].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; });
+  return { map, emi };
+})();
+const facadeMats = [], facadeMatCache = {};
+function facadeMat(color) {
+  if (!facadeMatCache[color]) { const m = new THREE.MeshStandardMaterial({ color, map: facade.map, emissiveMap: facade.emi, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.9 }); facadeMatCache[color] = m; facadeMats.push(m); }
+  return facadeMatCache[color];
+}
+function facadeBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, U = BAY * NX, V = FLOOR * NY, off = Math.floor(rnd() * NX) / NX;
+  const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * spans[f][0] / U + off, uv.getY(i) * spans[f][1] / V); }
+  return g;
+}
+// curtain-wall glass for the modern towers, with its own lit pattern
+const curtain = (function () {
+  const c = document.createElement('canvas'), e = document.createElement('canvas'); c.width = e.width = 128; c.height = e.height = 128;
+  const g = c.getContext('2d'), ge = e.getContext('2d');
+  g.fillStyle = '#b9cbd8'; g.fillRect(0, 0, 128, 128); ge.fillStyle = '#000'; ge.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 16) for (let x = 0; x < 128; x += 16) {
+    g.fillStyle = rnd() < 0.5 ? '#9fb6c6' : '#8ea7b9'; g.fillRect(x + 1, y + 1, 14, 13);
+    if (rnd() < 0.45) { ge.fillStyle = pick(['#dff0ff', '#fff1d0', '#cfe6ff']); ge.fillRect(x + 2, y + 2, 12, 11); }
+  }
+  const map = new THREE.CanvasTexture(c), emi = new THREE.CanvasTexture(e);
+  [map, emi].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.repeat.set(0.2, 0.2); });
+  return { map, emi };
+})();
+const glassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: curtain.map, emissiveMap: curtain.emi, emissive: 0xffffff, emissiveIntensity: 0, metalness: 0.35, roughness: 0.2 });
+facadeMats.push(glassMat);
+
+const WALLS = ['#e3c27a', '#efe2c6', '#d8957a', '#ece6da', '#c97a5f', '#e6d2a8', '#cfc2b0', '#e8b98e', '#d9cbb8', '#bfb3a3'];
+const ROOFS = ['#a8533a', '#b5603f', '#94493a', '#9f5a44', '#8a4535'].map(c => mat(c, { flatShading: true }));
+const hipGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1); hipGeo.rotateY(Math.PI / 4); hipGeo.translate(0, 0.5, 0);
+const corniceMat = mat('#f3efe6');
+function building(x0, x1, z0, z1, floors, color, opts) {
+  opts = opts || {};
+  const w = x1 - x0, d = z1 - z0, h = floors * FLOOR, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, P = opts.parent;
+  mesh(facadeBox(w, h, d), facadeMat(color), cx, h / 2, cz, P);
+  box(w + 0.4, 0.45, d + 0.4, corniceMat, cx, h + 0.2, cz, P);
+  const r = mesh(hipGeo, opts.roof || pick(ROOFS), cx, h + 0.4, cz, P); r.scale.set(w + 0.2, Math.min(2.2, Math.min(w, d) * 0.4), d + 0.2);
+  return h;
+}
+function split(a0, a1, min, max) { const out = []; let a = a0; while (a1 - a > max) { const l = range(min, max); out.push([a, a + l]); a += l; } out.push([a, a1]); return out; }
+const reserved = [];
+const freePt = (x, z) => x > -88 && x < 98 && z > -56 && z < 56 && !reserved.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+const free = (x0, x1, z0, z1) => !reserved.some(r => x0 < r[1] && x1 > r[0] && z0 < r[3] && z1 > r[2]);
+function polySlab(pts, yBottom, height, topMat, sideMat) {
+  const s = new THREE.Shape(); pts.forEach(([x, z], i) => i ? s.lineTo(x, -z) : s.moveTo(x, -z));
+  const g = new THREE.ExtrudeGeometry(s, { depth: height, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, yBottom, 0);
+  const m = new THREE.Mesh(g, [topMat, sideMat || topMat]); m.receiveShadow = m.castShadow = true; scene.add(m); return m;
+}
+function roundedRect(x0, z0, x1, z1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, z0); s.lineTo(x1 - r, z0); s.quadraticCurveTo(x1, z0, x1, z0 + r); s.lineTo(x1, z1 - r); s.quadraticCurveTo(x1, z1, x1 - r, z1);
+  s.lineTo(x0 + r, z1); s.quadraticCurveTo(x0, z1, x0, z1 - r); s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0); return s;
+}
+function slab(x0, z0, x1, z1, r, yBottom, height, topMat, sideMat) {
+  const g = new THREE.ExtrudeGeometry(roundedRect(x0, -z1, x1, -z0, r), { depth: height, bevelEnabled: false, curveSegments: 6 });
+  g.rotateX(-Math.PI / 2); g.translate(0, yBottom, 0);
+  const m = new THREE.Mesh(g, [topMat, sideMat]); m.receiveShadow = m.castShadow = true; scene.add(m); return m;
+}
+const GOLD = new THREE.MeshStandardMaterial({ color: 0xe6b84f, metalness: 0.5, roughness: 0.3, emissive: 0x7a5a18, emissiveIntensity: 0.1 });
+const starShape = (r1, r2) => { const s = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? r2 : r1, a = k / 10 * Math.PI * 2 + Math.PI / 2; k ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; };
+function madonnina(parent, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); (parent || scene).add(g);
+  mesh(new THREE.CylinderGeometry(0.12, 0.32, 0.9, 8), GOLD, 0, 0.45, 0, g);
+  mesh(new THREE.SphereGeometry(0.13, 8, 6), GOLD, 0, 1.0, 0, g);
+  box(0.06, 0.6, 0.06, GOLD, 0.05, 1.2, 0, g).rotation.z = -0.5;   // the raised arm with the lance
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; box(0.03, 0.18, 0.03, GOLD, Math.cos(a) * 0.17, 1.18, Math.sin(a) * 0.17, g); }   // crown of stars
+  return g;
+}
+
+// ---------- island & ground ----------
+const pave = mat('#99948c'), grass = mat('#6f8f55'), stoneP = mat('#c9c0b2');
+slab(-96, -62, 104, 62, 9, -16, 12, mat('#6b8a50'), mat('#6d5440'));
+slab(-94, -60, 102, 60, 8, -24, 8, mat('#564434'), mat('#564434'));
+slab(-90, -57, 98, 57, 7, -30, 6, mat('#463a30'), mat('#463a30'));
+// city plateaus, cut by the Darsena and the two Navigli
+const bank = mat('#b9a98a');
+slab(-92, -58, 100, 40, 5, -4, 4, pave, bank);
+polySlab([[-92, 44.6], [-48, 44.6], [-48, 58], [-92, 58]], -4, 4, pave, bank);                 // south of the Naviglio Grande
+polySlab([[-48, 49], [-39, 49], [-39, 58], [-48, 58]], -4, 4, pave, bank);                      // between Darsena and Naviglio Pavese
+polySlab([[-34, 40], [100, 40], [100, 58], [-35.6, 58], [-35.6, 49], [-34, 49]], -4, 4, pave, bank);
+const waters = [];
+function water(x0, x1, z0, z1, y) {
+  const w = x1 - x0, d = z1 - z0;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, y + 4, d), new THREE.MeshStandardMaterial({ color: 0x2f5a5c, transparent: true, opacity: 0.85, roughness: 0.25 }));
+  body.position.set((x0 + x1) / 2, (y - 4) / 2, (z0 + z1) / 2); scene.add(body);
+  const g = new THREE.PlaneGeometry(w, d, Math.max(3, Math.round(w / 1.4)), Math.max(3, Math.round(d / 1.4))); g.rotateX(-Math.PI / 2);
+  const m = new THREE.MeshStandardMaterial({ color: 0x3f7a78, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.92, flatShading: true });
+  const s = new THREE.Mesh(g, m); s.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); s.receiveShadow = true; scene.add(s);
+  waters.push({ g, m, base: g.attributes.position.array.slice(), ox: (x0 + x1) / 2, oz: (z0 + z1) / 2 });
+}
+water(-92, -48, 40, 44.6, -1.3);   // Naviglio Grande
+water(-48, -34, 40, 49, -1.3);     // Darsena
+water(-39, -35.6, 49, 58, -1.3);   // Naviglio Pavese
+// the ring road that replaced the inner Navigli (Cerchia), and its tram tracks
+const ringMat = mat('#6c6a67');
+{ const r = new THREE.Mesh(new THREE.RingGeometry(44.5, 51.5, 160), ringMat); r.rotation.x = -Math.PI / 2; r.position.y = 0.05; r.receiveShadow = true; scene.add(r); }
+const railM = new THREE.MeshStandardMaterial({ color: 0x8a8580, metalness: 0.6, roughness: 0.35 });
+[47.2, 48.8].forEach(R => [-0.5, 0.5].forEach(o => { const r = new THREE.Mesh(new THREE.RingGeometry(R + o - 0.06, R + o + 0.06, 220), railM); r.rotation.x = -Math.PI / 2; r.position.y = 0.08; scene.add(r); }));
+{ const wire = new THREE.Mesh(new THREE.TorusGeometry(48, 0.04, 4, 220), mat('#2b2b2b')); wire.rotation.x = Math.PI / 2; wire.position.y = 4.6; scene.add(wire); }
+
+// ---------- Duomo di Milano ----------
+const marble = mat('#f1e6df', { roughness: 0.7 }), marbleShade = mat('#e3d4cc', { roughness: 0.75 }), darkM = mat('#3a3434');
+const DUOMO = new THREE.Group(); scene.add(DUOMO);
+{
+  const g = DUOMO;
+  box(26, 7, 14.2, marble, 11, 3.5, 0, g);           // outer aisles
+  box(26, 8.6, 9.8, marbleShade, 11, 4.3, 0, g);     // inner aisles
+  box(26, 10.6, 5.4, marble, 11, 5.3, 0, g);         // nave
+  box(6.4, 9, 20.2, marble, 16, 4.5, 0, g);          // transept
+  const apse = mesh(new THREE.CylinderGeometry(7.1, 7.1, 8.6, 10, 1, false, 0, Math.PI), marble, 24, 4.3, 0, g);
+  for (let i = 0; i < 12; i++) [-7.12, 7.12].forEach(z => box(1.0, 5, 0.05, darkM, 0 + i * 2, 3.6, z, g));
+  for (let i = 0; i < 12; i++) [-4.92, 4.92].forEach(z => box(0.8, 1.2, 0.05, darkM, 0 + i * 2, 7.9, z, g));
+  // facade: Gothic-baroque, a stepped gable on the west front
+  const s = new THREE.Shape(); [[-7.6, 0], [7.6, 0], [7.6, 8.8], [2.9, 10.9], [0, 15], [-2.9, 10.9], [-7.6, 8.8]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y));
+  const fg = new THREE.ExtrudeGeometry(s, { depth: 0.9, bevelEnabled: false }); fg.rotateY(-Math.PI / 2);
+  mesh(fg, marble, -2, 0, 0, g);
+  [-5.4, -2.7, 0, 2.7, 5.4].forEach((z, i) => { box(0.1, i === 2 ? 4.6 : 3.4, i === 2 ? 2 : 1.4, darkM, -2.95, i === 2 ? 2.3 : 1.7, z, g); box(0.1, i === 2 ? 2.6 : 1.6, i === 2 ? 1.4 : 1, darkM, -2.95, i === 2 ? 8 : 6.6, z, g); });
+  [-7.4, -4.1, -1.35, 1.35, 4.1, 7.4].forEach(z => box(0.7, z * z < 4 ? 12.5 : 9.6, 0.6, marbleShade, -3, (z * z < 4 ? 12.5 : 9.6) / 2, z, g));
+  // tiburio and the Guglia Maggiore with the Madonnina
+  cyl(3.0, 3.2, 3.6, 8, marble, 16, 12.4, 0, g);
+  cyl(3.3, 3.3, 0.3, 8, marbleShade, 16, 14.3, 0, g);
+  cyl(1.4, 2.0, 2.4, 8, marble, 16, 15.6, 0, g);
+  mesh(new THREE.CylinderGeometry(0.12, 1.25, 9.6, 8), marble, 16, 21.6, 0, g);
+  for (let k = 0; k < 3; k++) cyl(1.0 - k * 0.28, 1.0 - k * 0.28, 0.18, 8, marbleShade, 16, 18.2 + k * 2.4, 0, g);
+  madonnina(g, 16, 26.4, 0, 1.3);
+}
+// exactly 135 spires
+{
+  const spots = [];
+  for (let x = -1; x <= 23; x += 2) [-7.1, 7.1].forEach(z => spots.push([x, z, 6.6, 3.0]));
+  for (let x = -1; x <= 23; x += 2) [-4.9, 4.9].forEach(z => spots.push([x, z, 8.2, 2.8]));
+  for (let x = -1; x <= 23; x += 2) [-2.7, 2.7].forEach(z => spots.push([x, z, 10.2, 2.6]));
+  [13.5, 15.5, 17.5].forEach(x => [-10.1, 10.1].forEach(z => spots.push([x, z, 8.6, 3.0])));
+  [12.9, 19.1].forEach(x => [-8.2, 8.2, -9.6, 9.6].forEach(z => spots.push([x, z, 8.6, 2.6])));
+  for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 + k / 8 * Math.PI; spots.push([24 + Math.cos(a) * 7.1, Math.sin(a) * 7.1, 8.2, 2.8]); }
+  [-7.4, -4.1, -1.35, 1.35, 4.1, 7.4].forEach(z => spots.push([-3, z, z * z < 4 ? 12.4 : 9.5, 3.2]));
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; spots.push([16 + Math.cos(a) * 3.1, Math.sin(a) * 3.1, 14.2, 3.2]); }
+  for (let x = 0; x <= 18; x += 2) [-5.9, 5.9].forEach(z => spots.push([x, z, 7.6, 2.2]));
+  spots.length = 135;
+  const shaft = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), marble, 135), tip = new THREE.InstancedMesh(new THREE.ConeGeometry(0.26, 1, 4), marble, 135);
+  const statue = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.08, 0.22, 2, 5), marbleShade, 135), o = new THREE.Object3D();
+  spots.forEach(([x, z, y, h], i) => {
+    o.rotation.set(0, Math.PI / 4, 0); o.position.set(x, y + h / 2, z); o.scale.set(0.36, h, 0.36); o.updateMatrix(); shaft.setMatrixAt(i, o.matrix);
+    o.position.set(x, y + h + 0.45, z); o.scale.set(1, 0.9, 1); o.updateMatrix(); tip.setMatrixAt(i, o.matrix);
+    o.position.set(x, y + h + 1.05, z); o.scale.set(1, 1, 1); o.updateMatrix(); statue.setMatrixAt(i, o.matrix);
+  });
+  shaft.castShadow = tip.castShadow = true; scene.add(shaft, tip, statue);
+}
+
+// ---------- Piazza del Duomo, Galleria, La Scala ----------
+reserved.push([-44, -28, -7, 15], [-3, 32, -11, 11], [-27, -2, -13, 13], [-21, -2, -48, -12], [-27, 13, 11, 22], [8, 22, 29, 44],
+  [-77, -47, -39, -9], [-48, -19, -27, -21], [-92, -77, -56, 6], [-87, -63, -14, 5], [-61, -35, 7, 25],
+  [-92, -28, 31, 58], [30, 80, -60, -27], [73, 95, -25, 1], [29, 100, -3.5, 3.5]);
+const piazza = mat('#d3cbc0');
+flat(25, 26, piazza, -14.5, 0);
+// the paving's ring pattern under the king
+{ const r = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.8, 40), mat('#a8a094')); r.rotation.x = -Math.PI / 2; r.position.set(-14, 0.08, 0); scene.add(r); }
+{
+  const bronze = mat('#4f4a3c', { metalness: 0.5, roughness: 0.45 });
+  box(3.4, 2.4, 2, mat('#bdb5a8'), -14, 1.2, 0); box(2.6, 1.0, 0.8, bronze, -14, 2.9, 0); mesh(new THREE.CapsuleGeometry(0.3, 0.7, 3, 8), bronze, -14, 3.9, 0);
+  [[-15.1, 3.1], [-12.9, 3.6]].forEach(([x, y]) => box(0.3, 1.0, 0.3, bronze, x, y - 0.6, 0));
+}
+// Christmas tree in the piazza
+const treeLightsMat = new THREE.MeshStandardMaterial({ color: 0xfff1c8, emissive: 0xffc770, emissiveIntensity: 0 });
+{
+  const T = new THREE.Vector3(-7, 0, -7.5), fir = mat('#2f5a3a', { flatShading: true });
+  [[2.2, 3, 1.5], [1.75, 2.6, 3.4], [1.25, 2.2, 5.1], [0.75, 1.8, 6.5]].forEach(([r, h, y]) => mesh(new THREE.ConeGeometry(r, h, 9), fir, T.x, y, T.z));
+  const st = mesh(new THREE.ExtrudeGeometry(starShape(0.45, 0.18), { depth: 0.1, bevelEnabled: false }), GOLD, T.x, 7.8, T.z);
+  const n = 64, lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 6, 4), treeLightsMat, n), o = new THREE.Object3D();
+  for (let i = 0; i < n; i++) { const u = i / n, y = 0.5 + u * 6.6, r = 2.25 * (1 - u * 0.9) + 0.05, a = u * Math.PI * 14; o.position.set(T.x + Math.cos(a) * r, y, T.z + Math.sin(a) * r); o.updateMatrix(); lights.setMatrixAt(i, o.matrix); }
+  scene.add(lights);
+}
+// Galleria Vittorio Emanuele II: cross plan, glass vaults, octagon dome, triumphal arch onto the piazza
+const vaultGlass = new THREE.MeshStandardMaterial({ color: 0xb8ccd6, metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85, emissive: 0xffe2a8, emissiveIntensity: 0 });
+{
+  const H = 4 * FLOOR, c = '#eadfc8';
+  mesh(facadeBox(13, H, 18), facadeMat(c), -11.5, H / 2, -21);
+  box(13.4, 0.5, 18.4, corniceMat, -11.5, H + 0.25, -21);
+  const vz = new THREE.CylinderGeometry(1.5, 1.5, 18, 16, 1, false, 0, Math.PI); vz.rotateX(Math.PI / 2); vz.rotateZ(Math.PI / 2);
+  mesh(vz, vaultGlass, -11.5, H + 0.4, -21);
+  const vx = new THREE.CylinderGeometry(1.5, 1.5, 13, 16, 1, false, 0, Math.PI); vx.rotateX(Math.PI / 2); vx.rotateZ(Math.PI / 2); vx.rotateY(Math.PI / 2);
+  mesh(vx, vaultGlass, -11.5, H + 0.4, -21.5);
+  const oct = mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.2, 8), facadeMat(c), -11.5, H + 0.6, -21.5);
+  mesh(new THREE.SphereGeometry(2.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), vaultGlass, -11.5, H + 1.2, -21.5);
+  cyl(0.5, 0.5, 0.8, 8, corniceMat, -11.5, H + 4.1, -21.5);
+  // the arch onto Piazza del Duomo
+  box(5.2, H + 2.6, 1.2, mat(c), -11.5, (H + 2.6) / 2, -11.9);
+  const arch = new THREE.Shape(); arch.moveTo(-1.4, 0); arch.lineTo(1.4, 0); arch.lineTo(1.4, 6.4); arch.absarc(0, 6.4, 1.4, 0, Math.PI, false); arch.lineTo(-1.4, 0);
+  mesh(new THREE.ShapeGeometry(arch), darkM, -11.5, 0, -11.28, null, false);
+  box(5.6, 0.6, 1.4, corniceMat, -11.5, H + 2.9, -11.9);
+}
+// Teatro alla Scala and Piazza della Scala with Leonardo
+{
+  flat(13, 7, piazza, -11.5, -33.5);
+  box(1.6, 1.4, 1.6, mat('#d6d0c4'), -11.5, 0.7, -33.5); mesh(new THREE.CapsuleGeometry(0.4, 1.4, 3, 8), mat('#e8e4dc'), -11.5, 2.5, -33.5);
+  const c = '#efe6d2', pale = mat('#f6f1e6');
+  mesh(facadeBox(13, 3 * FLOOR, 9), facadeMat(c), -11.5, 1.5 * FLOOR, -42.5);
+  const r = mesh(hipGeo, ROOFS[2], -11.5, 3 * FLOOR, -42.5); r.scale.set(13.2, 2, 9.2);
+  box(9, 13, 6, facadeMat(c), -11.5, 6.5, -44); const r2 = mesh(hipGeo, ROOFS[1], -11.5, 13, -44); r2.scale.set(9.2, 2.2, 6.2);
+  box(6, 3.4, 2.4, pale, -11.5, 1.7, -36.9);   // the carriage porch
+  [-13.6, -11.5, -9.4].forEach(x => box(1.2, 2.4, 0.1, darkM, x, 1.2, -35.68));
+  for (let i = 0; i < 8; i++) cyl(0.18, 0.2, 3.8, 8, pale, -14.6 + i * 0.9, 5.3, -37.9);
+  const tri = new THREE.Shape(); tri.moveTo(-3.5, 0); tri.lineTo(3.5, 0); tri.lineTo(0, 1.3); tri.lineTo(-3.5, 0);
+  mesh(new THREE.ExtrudeGeometry(tri, { depth: 0.6, bevelEnabled: false }), pale, -11.5, 7.6, -38.3);
+}
+// Palazzo Reale beside the Duomo, and the two Arengario pavilions
+building(-1, 12, 12, 21, 3, '#efe4c4', { roof: ROOFS[3] });
+building(-26, -21, 14, 21, 4, '#d9cbb6'); building(-20, -15, 14, 21, 4, '#d9cbb6');
+// Palazzo Borromeo (15th c.) round its courtyard, and Piazza Borromeo with San Carlo and Santa Maria Podone
+{
+  const c = '#d6b08a', terr = mat('#b8673f'), stoneW = mat('#e6dccb');
+  flat(12, 7, piazza, -36, -2.5);
+  building(-42, -30, 2, 5, 3, c, { roof: ROOFS[0] });
+  building(-42, -30, 11.5, 14.5, 3, c, { roof: ROOFS[0] });
+  building(-42, -39, 5, 11.5, 3, c, { roof: ROOFS[0] });
+  building(-33, -30, 5, 11.5, 3, c, { roof: ROOFS[0] });
+  flat(6, 6.5, mat('#cbbfa8'), -36, 8.25);
+  // the pointed Gothic portal in a terracotta frame
+  box(3, 4.4, 0.4, terr, -36, 2.2, 1.85);
+  const s = new THREE.Shape(); s.moveTo(-0.9, 0); s.lineTo(0.9, 0); s.lineTo(0.9, 2.4); s.quadraticCurveTo(0.9, 3.3, 0, 3.7); s.quadraticCurveTo(-0.9, 3.3, -0.9, 2.4); s.lineTo(-0.9, 0);
+  const portal = mesh(new THREE.ShapeGeometry(s), darkM, -36, 0, 1.63, null, false); portal.rotation.y = Math.PI;
+  // courtyard portico
+  for (let i = 0; i < 5; i++) cyl(0.16, 0.18, 2.4, 8, stoneW, -38.4 + i * 1.2, 1.2, 10.9);
+  box(6, 0.5, 0.6, terr, -36, 2.6, 10.9);
+  // San Carlo Borromeo on his column
+  box(1.2, 2.2, 1.2, mat('#cfc8bb'), -35, 1.1, -3); mesh(new THREE.CapsuleGeometry(0.32, 0.9, 3, 8), mat('#d8d2c6'), -35, 3.0, -3);
+  // Santa Maria Podone, the Borromeo family church, on the west side of the square
+  box(3, 4, 5, mat('#c97f5c'), -41, 2, -3);
+  const rf = mesh(hipGeo, ROOFS[2], -41, 4, -3); rf.scale.set(3.2, 1.4, 5.2);
+  box(0.1, 2, 1.1, darkM, -39.45, 1, -3);
+  box(1.2, 7, 1.2, mat('#b46a4a'), -42, 3.5, -5.6); mesh(new THREE.ConeGeometry(0.9, 1.4, 4), ROOFS[1], -42, 7.7, -5.6).rotation.y = Math.PI / 4;
+}
+// Torre Velasca: the mushroom tower, upper floors on diagonal brackets
+{
+  const g = new THREE.Group(); g.position.set(15, 0, 36.5); scene.add(g);
+  const c = facadeMat('#c39a80'), rib = mat('#b38a72');
+  mesh(facadeBox(6.4, 18, 6.4), c, 0, 9, 0, g);
+  mesh(facadeBox(9, 7.4, 9), c, 0, 21.7, 0, g);
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([sx, sz]) => [-2.2, 0, 2.2].forEach(o => { const b = box(sx ? 0.35 : 0.35, 4.6, 0.35, rib, sx * 3.85 + (sx ? 0 : o), 16.2, sz * 3.85 + (sz ? 0 : o), g); if (sx) b.rotation.z = -sx * 0.32; else b.rotation.x = sz * 0.32; }));
+  for (let k = 0; k < 4; k++) [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([sx, sz]) => [-3.2, -1, 1, 3.2].forEach(o => box(sx ? 0.25 : 0.4, 7.4, sz ? 0.25 : 0.4, rib, sx * 4.55 + (sx ? 0 : o), 21.7, sz * 4.55 + (sz ? 0 : o), g)));
+  const r = mesh(hipGeo, ROOFS[4], 0, 25.4, 0, g); r.scale.set(9.4, 2.6, 9.4);
+  box(1.4, 1.6, 1.4, rib, 1.5, 27.6, 0.5, g); box(1.2, 1.3, 1.2, rib, -1.4, 27.4, -1, g);
+}
+
+// ---------- Castello Sforzesco, Parco Sempione, Arco della Pace ----------
+const brickC = mat('#b0603e'), brickCd = mat('#954d32');
+const merlonGeo = (() => { const s = new THREE.Shape(); [[-0.32, 0], [0.32, 0], [0.32, 1.0], [0, 0.55], [-0.32, 1.0]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); const g = new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false }); g.translate(0, 0, -0.25); return g; })();
+{
+  const cx = -62, cz = -24, S = 24, h = 6.5, T = 3, merl = [];
+  polySlab([[cx - 14, cz - 14], [cx + 14, cz - 14], [cx + 14, cz + 14], [cx - 14, cz + 14]], -0.01, 0.05, mat('#7d9a5a'));
+  flat(S - 6, S - 6, mat('#cbbfa8'), cx, cz, 0.05);
+  [[cx, cz - S / 2 + T / 2, S, T], [cx, cz + S / 2 - T / 2, S, T], [cx - S / 2 + T / 2, cz, T, S], [cx + S / 2 - T / 2, cz, T, S]].forEach(([x, z, w, d]) => {
+    mesh(facadeBox(w, h, d), facadeMat('#b0603e'), x, h / 2, z);
+    const along = w > d, L = along ? w : d;
+    for (let s = -L / 2 + 0.6; s < L / 2 - 0.4; s += 0.95) [-1, 1].forEach(side => merl.push([along ? x + s : x + side * (T / 2 - 0.25), h, along ? z + side * (T / 2 - 0.25) : z + s, along ? 0 : Math.PI / 2]));
+  });
+  const im = new THREE.InstancedMesh(merlonGeo, brickC, merl.length), o = new THREE.Object3D();
+  merl.forEach(([x, y, z, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+  im.castShadow = true; scene.add(im);
+  // round corner towers in diamond-cut stone, facing the city
+  const bug = new THREE.MeshStandardMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#d8cdb8'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#a99c86'; g.lineWidth = 2; for (let y = 0; y < 64; y += 16) for (let x = 0; x < 64; x += 16) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 16, y + 16); g.moveTo(x + 16, y); g.lineTo(x, y + 16); g.strokeRect(x, y, 16, 16); g.stroke(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 3); t.encoding = THREE.sRGBEncoding; return t; })(), roughness: 0.8 });
+  [cz - S / 2, cz + S / 2].forEach(z => { cyl(3.4, 3.6, 9, 24, bug, cx + S / 2, 4.5, z); cyl(3.8, 3.8, 1.0, 24, brickCd, cx + S / 2, 9.4, z); cyl(3.3, 3.3, 1.2, 24, brickC, cx + S / 2, 10.5, z); });
+  [cz - S / 2, cz + S / 2].forEach(z => { box(4.4, 9, 4.4, brickC, cx - S / 2, 4.5, z); box(5, 0.8, 5, brickCd, cx - S / 2, 9.3, z); });
+  // Torre del Filarete over the main gate
+  const fx = cx + S / 2, g = new THREE.Group(); g.position.set(fx, 0, cz); scene.add(g);
+  box(5, 11, 5, brickC, 0, 5.5, 0, g); box(5.6, 0.7, 5.6, brickCd, 0, 11, 0, g);
+  box(4, 3.6, 4, brickC, 0, 13.2, 0, g); box(4.5, 0.4, 4.5, mat('#e6dccb'), 0, 15.1, 0, g);
+  box(3.2, 2.8, 3.2, brickC, 0, 16.7, 0, g);
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; cyl(0.1, 0.1, 2.4, 5, mat('#e6dccb'), Math.cos(a) * 1.1, 19.3, Math.sin(a) * 1.1, g); }
+  cyl(1.3, 1.3, 0.3, 8, mat('#e6dccb'), 0, 20.6, 0, g);
+  mesh(new THREE.SphereGeometry(1.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat('#8d6a4f'), 0, 20.7, 0, g);
+  cyl(0.06, 0.06, 1.2, 5, GOLD, 0, 22.4, 0, g);
+  box(0.1, 4, 2.4, darkM, 2.52, 2, 0, g);   // gate
+  // the fountain in Piazza Castello
+  cyl(3.6, 3.6, 0.6, 32, mat('#d6cfc2'), -44, 0.3, -24); const fw = cyl(3.2, 3.2, 0.1, 32, new THREE.MeshStandardMaterial({ color: 0x5f9ea8, roughness: 0.1 }), -44, 0.62, -24); cyl(0.25, 0.4, 2.4, 8, mat('#d6cfc2'), -44, 1.2, -24);
+}
+{
+  // Arco della Pace, facing the castle down the park
+  const g = new THREE.Group(); g.position.set(-86, 0, -24); scene.add(g);
+  const s = new THREE.Shape(); s.moveTo(-5, 0); s.lineTo(5, 0); s.lineTo(5, 9); s.lineTo(-5, 9); s.lineTo(-5, 0);
+  [[-3.3, 0.9, 3.6], [0, 1.3, 5.4], [3.3, 0.9, 3.6]].forEach(([c, r, hh]) => { const h = new THREE.Path(); h.moveTo(c - r, 0.01); h.lineTo(c - r, hh); h.absarc(c, hh, r, Math.PI, 0, true); h.lineTo(c + r, 0.01); h.lineTo(c - r, 0.01); s.holes.push(h); });
+  const ag = new THREE.ExtrudeGeometry(s, { depth: 3, bevelEnabled: false }); ag.rotateY(Math.PI / 2); ag.translate(-1.5, 0, 0);
+  mesh(ag, mat('#ece6da'), 0, 0, 0, g);
+  [-4.2, -2, 2, 4.2].forEach(z => cyl(0.3, 0.3, 6.4, 10, mat('#f4efe6'), 1.8, 3.6, z, g));
+  box(3.4, 1.6, 10.4, mat('#ece6da'), 0, 9.8, 0, g);
+  const bronze = mat('#4c5a50', { metalness: 0.5, roughness: 0.4 });
+  box(2.2, 0.8, 3.6, bronze, 0, 11, 0, g); for (let i = 0; i < 6; i++) box(1.0, 1.1, 0.35, bronze, 1.0, 11.8, -1.5 + i * 0.6, g); mesh(new THREE.CapsuleGeometry(0.3, 0.8, 2, 6), bronze, -0.4, 12.2, 0, g);
+}
+
+// ---------- Sant'Ambrogio and Santa Maria delle Grazie ----------
+{
+  const g = new THREE.Group(); g.position.set(-48, 0, 16); scene.add(g);
+  const br = mat('#b46a4a'), brd = mat('#9a5539');
+  // the atrium: arcaded courtyard in front of the church
+  [[-7, -4.2, 8, 0.8], [-7, 4.2, 8, 0.8], [-10.6, 0, 0.8, 8.4]].forEach(([x, z, w, d]) => box(w, 3.2, d, br, x, 1.6, z, g));
+  for (let i = 0; i < 6; i++) [-3.7, 3.7].forEach(z => box(0.5, 2.2, 0.08, darkM, -10 + i * 1.3, 1.1, z, g));
+  // gabled facade with its two-tier loggia
+  const s = new THREE.Shape(); s.moveTo(-4, 0); s.lineTo(4, 0); s.lineTo(4, 6.5); s.lineTo(0, 9.2); s.lineTo(-4, 6.5); s.lineTo(-4, 0);
+  const fg = new THREE.ExtrudeGeometry(s, { depth: 0.6, bevelEnabled: false }); fg.rotateY(-Math.PI / 2); mesh(fg, br, -2.6, 0, 0, g);
+  [-2.4, -0.8, 0.8, 2.4].forEach(z => box(0.1, 2.6, 1.2, darkM, -3.25, 1.4, z, g));
+  [-2.2, -1.1, 0, 1.1, 2.2].forEach((z, i) => box(0.1, 1.8 + (2 - Math.abs(i - 2)) * 0.6, 0.8, darkM, -3.25, 5.1, z, g));
+  box(10, 7, 8, br, 2.4, 3.5, 0, g);
+  const roof = mesh(new THREE.ExtrudeGeometry((() => { const t = new THREE.Shape(); t.moveTo(-4.2, 0); t.lineTo(4.2, 0); t.lineTo(0, 2.6); t.lineTo(-4.2, 0); return t; })(), { depth: 10, bevelEnabled: false }), ROOFS[2], -2.6, 7, 0, g); roof.rotation.y = Math.PI / 2;
+  cyl(2.4, 2.6, 3, 8, brd, 4.6, 8.4, 0, g); mesh(new THREE.ConeGeometry(2.7, 1.6, 8), ROOFS[0], 4.6, 10.7, 0, g);
+  box(2, 10, 2, br, -1.6, 5, -5, g); mesh(new THREE.ConeGeometry(1.4, 1.6, 4), ROOFS[1], -1.6, 10.8, -5, g).rotation.y = Math.PI / 4;   // monks' tower
+  box(2.2, 14, 2.2, br, -1.6, 7, 5, g); mesh(new THREE.ConeGeometry(1.5, 1.8, 4), ROOFS[1], -1.6, 14.9, 5, g).rotation.y = Math.PI / 4;  // canons' tower
+}
+{
+  const g = new THREE.Group(); g.position.set(-75, 0, -4.5); scene.add(g);
+  const br = mat('#b35f42'), pale = mat('#ece2cf');
+  box(12, 6.5, 8, br, -4, 3.25, 0, g);
+  const roof = mesh(new THREE.ExtrudeGeometry((() => { const t = new THREE.Shape(); t.moveTo(-4.2, 0); t.lineTo(4.2, 0); t.lineTo(0, 2.4); t.lineTo(-4.2, 0); return t; })(), { depth: 12, bevelEnabled: false }), ROOFS[2], -10, 6.5, 0, g); roof.rotation.y = Math.PI / 2;
+  for (let i = 0; i < 5; i++) [-4.02, 4.02].forEach(z => { const c = cyl(0.45, 0.45, 0.05, 14, pale, -8.5 + i * 2.2, 5.2, z, g); c.rotation.x = Math.PI / 2; });
+  // Bramante's tribune
+  box(8, 9, 9, br, 5.5, 4.5, 0, g); box(8.4, 0.4, 9.4, pale, 5.5, 9.1, 0, g);
+  cyl(3.8, 3.8, 3.2, 16, br, 5.5, 10.9, 0, g);
+  for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; const w = box(0.5, 1.6, 0.06, darkM, 5.5 + Math.cos(a) * 3.82, 11, Math.sin(a) * 3.82, g); w.rotation.y = -a + Math.PI / 2; }
+  mesh(new THREE.ConeGeometry(4.1, 2.2, 16), ROOFS[0], 5.5, 13.6, 0, g);
+  cyl(0.9, 0.9, 1.6, 12, pale, 5.5, 15.4, 0, g); mesh(new THREE.ConeGeometry(1.0, 1.2, 12), ROOFS[0], 5.5, 16.8, 0, g);
+  box(2, 12, 2, br, 2.5, 6, -5.4, g); mesh(new THREE.ConeGeometry(1.5, 2.4, 4), ROOFS[1], 2.5, 13.2, -5.4, g).rotation.y = Math.PI / 4;
+}
+
+// ---------- the Navigli: Darsena, Naviglio Grande, case di ringhiera ----------
+{
+  const NAV = ['#e9a46a', '#f2c94c', '#d9725a', '#9fc3b0', '#e8d3b0', '#c97b9b', '#f0b87a', '#b7c9d9', '#e6b8a2'];
+  const rail = mat('#2f2b28');
+  const row = (x0, x1, z0, z1, faceZ) => split(x0, x1, 3.6, 6).forEach(([a, b]) => {
+    const fl = pick([3, 3, 4, 4]); building(a + 0.05, b - 0.05, z0, z1, fl, pick(NAV));
+    for (let f = 1; f < fl; f++) { box(b - a - 0.4, 0.15, 0.8, mat('#d8d0c2'), (a + b) / 2, f * FLOOR, faceZ, null, false); box(b - a - 0.4, 0.7, 0.05, rail, (a + b) / 2, f * FLOOR + 0.4, faceZ + Math.sign(faceZ - (z0 + z1) / 2) * 0.38, null, false); }
+  });
+  row(-91, -49, 33.5, 38.8, 39.2);
+  row(-91, -49, 46, 51.5, 45.6);
+  row(-47, -40, 50.5, 56, 50.1);
+  row(-33, -29.5, 50.5, 56, 50.1);
+  flat(43, 1.2, mat('#bdb2a2'), -70, 39.4); flat(43, 1.2, mat('#bdb2a2'), -70, 45.2);
+  [-62, -78].forEach(x => { box(1.6, 0.35, 5.6, mat('#d6cdbd'), x, -0.1, 42.3); box(0.1, 0.8, 5.6, rail, x - 0.75, 0.4, 42.3); box(0.1, 0.8, 5.6, rail, x + 0.75, 0.4, 42.3); });
+  // dehors along the canal: little tables under umbrellas
+  for (let x = -90; x < -50; x += 3.1) { const um = mesh(new THREE.ConeGeometry(0.8, 0.4, 8), mat(pick(['#f3efe6', '#c8342c', '#2f4f6a', '#e4b444'])), x, 2.2, 39.6); cyl(0.04, 0.04, 2, 4, rail, x, 1.1, 39.6); }
+  // Porta Ticinese, the neoclassical gate by the Darsena
+  const pt = new THREE.Group(); pt.position.set(-26, 0, 44); scene.add(pt);
+  box(3, 6.5, 7, mat('#ece6da'), 0, 3.25, 0, pt); box(3.1, 3.6, 2.6, darkM, 0, 1.8, 0, pt);
+  for (let i = 0; i < 4; i++) cyl(0.3, 0.3, 5, 10, mat('#f6f1e6'), -1.7, 2.5, -2.6 + i * 1.73, pt);
+  const tri = new THREE.Shape(); tri.moveTo(-3.6, 0); tri.lineTo(3.6, 0); tri.lineTo(0, 1.3); tri.lineTo(-3.6, 0);
+  const tg = new THREE.ExtrudeGeometry(tri, { depth: 3.2, bevelEnabled: false }); tg.rotateY(Math.PI / 2); mesh(tg, mat('#ece6da'), -1.6, 6.5, 0, pt);
+}
+
+// ---------- Porta Nuova: Bosco Verticale, UniCredit Tower, Piazza Gae Aulenti ----------
+const spireLightMat = new THREE.MeshStandardMaterial({ color: 0xdde6ee, emissive: 0x9fd6ff, emissiveIntensity: 0, metalness: 0.4, roughness: 0.3 });
+{
+  const conc = mat('#8f8c88'), dark = mat('#3c3f44');
+  const treeSpots = [];
+  [[40, -50, 5.6, 26], [49, -54, 5, 19]].forEach(([x, z, w, h]) => {
+    box(w, h, w, dark, x, h / 2, z);
+    for (let y = 2.6; y < h; y += 2.6) {
+      const sl = box(w + 1.6, 0.25, w + 1.6, conc, x, y, z); sl.castShadow = true;
+      for (let k = 0; k < 10; k++) { const side = k % 4, t = range(-0.5, 0.5) * (w + 1); const [ox, oz] = [[t, w / 2 + 0.6], [w / 2 + 0.6, t], [t, -w / 2 - 0.6], [-w / 2 - 0.6, t]][side]; treeSpots.push([x + ox, y + 0.25, z + oz]); }
+    }
+    box(w + 1.6, 0.4, w + 1.6, conc, x, h + 0.2, z);
+  });
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), treeSpots.length);
+  const o = new THREE.Object3D(), col = new THREE.Color();
+  treeSpots.forEach(([x, y, z], i) => { const s = range(0.8, 1.4); o.position.set(x, y + 0.55 * s, z); o.scale.set(s, s * 1.2, s); o.rotation.set(rnd(), rnd() * 3, 0); o.updateMatrix(); crowns.setMatrixAt(i, o.matrix); crowns.setColorAt(i, col.set(pick(['#4e7d3c', '#5f8f45', '#3f6c35', '#7fa64f', '#b39b3c']))); });
+  crowns.castShadow = true; scene.add(crowns);
+  // Piazza Gae Aulenti, raised and round, with its fountain
+  cyl(9, 9, 1.2, 40, mat('#d9d4cb'), 63, 0.6, -38); cyl(5, 5, 0.15, 40, new THREE.MeshStandardMaterial({ color: 0x6aa6b0, roughness: 0.1, metalness: 0.2 }), 63, 1.25, -38);
+  // UniCredit Tower: three curved glass towers around the piazza, the tallest with a spiral spire
+  const arcTower = (r0, r1, a0, a1, h) => { const s = new THREE.Shape(); s.absarc(0, 0, r1, a0, a1, false); s.absarc(0, 0, r0, a1, a0, true); const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 20 }); g.rotateX(-Math.PI / 2); const m = mesh(g, glassMat, 63, 0, -38); return m; };
+  arcTower(10, 15, 0.15, 1.35, 34);
+  arcTower(10, 14, 1.75, 2.75, 22);
+  arcTower(10, 13.5, 3.1, 4.1, 17);
+  const sx = 63 + Math.cos(0.75) * 12.5, sz = -38 - Math.sin(0.75) * 12.5;
+  const spire = new THREE.CylinderGeometry(0.15, 1.4, 26, 6, 12); { const p = spire.attributes.position; for (let k = 0; k < p.count; k++) { const a = (p.getY(k) / 26 + 0.5) * 3.2, X = p.getX(k), Z = p.getZ(k); p.setXYZ(k, X * Math.cos(a) - Z * Math.sin(a), p.getY(k), X * Math.sin(a) + Z * Math.cos(a)); } spire.computeVertexNormals(); }
+  mesh(spire, spireLightMat, sx, 47, sz);
+  madonnina(null, sx + 2, 34, sz + 1, 0.9);
+}
+// Pirelli Tower: Gio Ponti's slender lozenge
+{
+  const pts = [[0, -8], [1.5, -6.6], [2, -5], [2, 5], [1.5, 6.6], [0, 8], [-1.5, 6.6], [-2, 5], [-2, -5], [-1.5, -6.6]].map(([x, z]) => [84 + x, -12 + z]);
+  polySlab(pts, 0, 31, mat('#d6d9db'), glassMat);
+  box(0.5, 31, 1.2, mat('#d6d9db'), 84, 15.5, -12);
+  box(4.6, 0.8, 16.6, mat('#d6d9db'), 84, 31.4, -12);
+  madonnina(null, 84, 31.8, -14, 0.9);
+}
+
+// ---------- the city in rings around the Duomo ----------
+{
+  const rings = [[33, 43], [52, 62], [66, 76], [80, 90]];
+  rings.forEach(([r0, r1], ri) => {
+    const rm = (r0 + r1) / 2, step = 17 / rm;
+    for (let a = rnd() * step; a < Math.PI * 2; a += step) {
+      const g = new THREE.Group(); g.position.set(Math.cos(a) * rm, 0, Math.sin(a) * rm); g.rotation.y = Math.PI / 2 - a; scene.add(g);
+      const L = rm * step - 3.2, D = r1 - r0;
+      const toWorld = (lx, lz) => [g.position.x + lx * Math.sin(a) + lz * Math.cos(a), g.position.z - lx * Math.cos(a) + lz * Math.sin(a)];
+      const ok = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].every(([lx, lz]) => { const [x, z] = toWorld(lx, lz); return freePt(x, z); });
+      [[D / 2 - 4.4, D / 2], [-D / 2, -D / 2 + 4.4]].forEach(([z0, z1]) => split(-L / 2, L / 2, 3.8, 6.2).forEach(([x0, x1]) => {
+        if (!ok(x0, x1, z0, z1)) return;
+        building(x0 + 0.05, x1 - 0.05, z0, z1, pick(ri === 0 ? [3, 3, 4] : [3, 4, 4, 5, 5]), pick(WALLS), { parent: g });
+      }));
+    }
+  });
+  // a few blocks inside the ring, around the Duomo
+  [[3, 22, -32, -15]].forEach(([x0, x1, z0, z1]) => {
+    split(x0, x1, 4, 6).forEach(([a, b]) => { building(a + 0.05, b - 0.05, z0, z0 + 4.2, pick([3, 4]), pick(WALLS)); building(a + 0.05, b - 0.05, z1 - 4.2, z1, pick([3, 4]), pick(WALLS)); });
+  });
+}
+
+// ---------- trees ----------
+{
+  const spots = [];
+  for (let i = 0; i < 150; i++) { const x = range(-91, -78), z = range(-55, 5); if (Math.abs(z + 24) < 3 && x > -84) continue; if (Math.abs(x + 86) < 3 && Math.abs(z + 24) < 7) continue; spots.push([x, z, range(0.85, 1.35)]); }
+  for (let i = 0; i < 30; i++) { const x = range(-77, -48), z = range(-38, -10); if (x > -76 && x < -48 && z > -37 && z < -11) continue; spots.push([x, z, 0.9]); }
+  for (let k = 0; k < 64; k++) { const a = k / 64 * Math.PI * 2; [44, 52].forEach(R => { const x = Math.cos(a) * R, z = Math.sin(a) * R; if (freePt(x, z)) spots.push([x, z, 0.75]); }); }
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1.6, 5), mat('#5c4632'), spots.length);
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), spots.length);
+  const o = new THREE.Object3D(), col = new THREE.Color(), greens = ['#4e7d3c', '#5f8f45', '#3f6c35', '#6e9a4d', '#b38b3c', '#c4983f'];
+  spots.forEach(([x, z, s], i) => {
+    o.position.set(x, 0.8 * s, z); o.rotation.set(0, 0, 0); o.scale.set(s, s, s); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
+    o.position.set(x, 2.1 * s, z); o.rotation.set(rnd(), rnd() * 3, 0); o.scale.set(s * 1.2, s * 1.45, s * 1.2); o.updateMatrix(); crowns.setMatrixAt(i, o.matrix);
+    crowns.setColorAt(i, col.set(pick(greens)));
+  });
+  trunks.castShadow = crowns.castShadow = true; crowns.receiveShadow = true; scene.add(trunks, crowns);
+  // the little lake in Parco Sempione
+  const lake = new THREE.Mesh(new THREE.CircleGeometry(4, 24), new THREE.MeshStandardMaterial({ color: 0x5c8f94, roughness: 0.15 })); lake.rotation.x = -Math.PI / 2; lake.scale.set(1.4, 1, 1); lake.position.set(-84, 0.06, -44); scene.add(lake);
+}
+// ---------- street lamps ----------
+const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc46b, emissiveIntensity: 0 });
+{
+  const spots = [];
+  for (let k = 0; k < 40; k++) { const a = k / 40 * Math.PI * 2; spots.push([Math.cos(a) * 44.9, Math.sin(a) * 44.9], [Math.cos(a) * 51.1, Math.sin(a) * 51.1]); }
+  for (let z = -11; z <= 11; z += 5.5) spots.push([-26, z]);
+  for (let x = -24; x <= -4; x += 5) spots.push([x, -12.6], [x, 12.6]);
+  for (let x = -90; x < -50; x += 5) spots.push([x, 39.5], [x, 45.3]);
+  for (let x = 32; x < 98; x += 6) spots.push([x, -3.2], [x, 3.2]);
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.09, 3.2, 5), mat('#2d3530'), spots.length);
+  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 8, 6), lampMat, spots.length);
+  const o = new THREE.Object3D();
+  spots.forEach(([x, z], i) => { o.position.set(x, 1.6, z); o.updateMatrix(); poles.setMatrixAt(i, o.matrix); o.position.set(x, 3.3, z); o.updateMatrix(); heads.setMatrixAt(i, o.matrix); });
+  poles.castShadow = true; scene.add(poles, heads);
+}
+flat(70, 7, mat('#6c6a67'), 64, 0);   // Corso Venezia, out to the east
+
+// ---------- distance: the Alps to the north, CityLife's three towers to the west ----------
+{
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(2200, 48), new THREE.MeshStandardMaterial({ color: 0x6f7a62, roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -95; scene.add(ground);
+  const rock = new THREE.MeshStandardMaterial({ color: 0x75849a, flatShading: true, roughness: 1 }), snow = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, flatShading: true, roughness: 0.8 });
+  const BASE = -150;
+  for (let i = 0; i < 56; i++) {
+    const a = -Math.PI * (0.12 + i / 55 * 0.76) + range(-0.02, 0.02), r = range(860, 960), top = i === 22 ? 90 : range(-25, 40), rad = range(110, 170);
+    const H = top - BASE, x = Math.cos(a) * r, z = Math.sin(a) * r, seg = 5 + Math.floor(rnd() * 3), rot = rnd() * 3;
+    const m = new THREE.Mesh(new THREE.ConeGeometry(rad, H, seg), rock); m.position.set(x, BASE + H / 2, z); m.rotation.y = rot; scene.add(m);
+    const k = range(0.22, 0.32); const s = new THREE.Mesh(new THREE.ConeGeometry(rad * k * 1.03, H * k, seg), snow); s.position.set(x, top - H * k / 2 + 0.3, z); s.rotation.y = rot; scene.add(s);
+  }
+  const cl = new THREE.Group(); cl.position.set(-440, -95, 120); scene.add(cl);
+  mesh(new THREE.BoxGeometry(14, 200, 26), glassMat, 0, 100, -30, cl, false);                     // Il Dritto
+  const tw = new THREE.BoxGeometry(18, 180, 18, 1, 20, 1); { const p = tw.attributes.position; for (let k = 0; k < p.count; k++) { const a = (p.getY(k) / 180 + 0.5) * 1.4, X = p.getX(k), Z = p.getZ(k); p.setXYZ(k, X * Math.cos(a) - Z * Math.sin(a), p.getY(k), X * Math.sin(a) + Z * Math.cos(a)); } tw.computeVertexNormals(); }
+  mesh(tw, glassMat, 30, 90, 10, cl, false);                                                       // Lo Storto
+  const cu = new THREE.BoxGeometry(16, 170, 22, 1, 20, 1); { const p = cu.attributes.position; for (let k = 0; k < p.count; k++) { const u = p.getY(k) / 170 + 0.5; p.setX(k, p.getX(k) - u * u * 18); } cu.computeVertexNormals(); }
+  mesh(cu, glassMat, -10, 85, 40, cl, false);                                                       // Il Curvo
+}
+// ---------- clouds ----------
+const cloudPivot = new THREE.Group(); scene.add(cloudPivot);
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+for (let i = 0; i < 11; i++) {
+  const c = new THREE.Group(), a = i / 11 * Math.PI * 2 + rnd(), r = range(60, 130);
+  c.position.set(Math.cos(a) * r, range(72, 92), Math.sin(a) * r);
+  for (let k = 0; k < 6; k++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(range(3, 6.5), 1), cloudMat); s.position.set(range(-8, 8), range(-1, 2), range(-3, 3)); s.scale.y = 0.65; s.castShadow = true; c.add(s); }
+  cloudPivot.add(c);
+}
+
+// ---------- vehicles ----------
+function makeTram() {
+  // a Ventotto: the 1928 cars still in service, orange with a cream band
+  const g = new THREE.Group();
+  const orange = mat('#e9822a', { roughness: 0.55 }), cream = mat('#efe2c4'), dark = mat('#1f2a30', { roughness: 0.3, metalness: 0.2 }), wood = mat('#6b4a32');
+  box(8.6, 1.4, 2.2, orange, 0, 1.1, 0, g); box(8.62, 0.9, 2.22, dark, 0, 2.2, 0, g);
+  for (let i = 0; i < 9; i++) box(0.12, 0.9, 2.24, orange, -4 + i, 2.2, 0, g);
+  box(8.6, 0.5, 2.2, orange, 0, 2.9, 0, g); box(8.62, 0.14, 2.22, cream, 0, 1.75, 0, g);
+  box(8.2, 0.35, 1.9, mat('#5a5852'), 0, 3.3, 0, g); box(8.8, 0.25, 2.3, wood, 0, 0.35, 0, g);
+  const pan = mat('#222'); box(0.08, 1.2, 0.08, pan, 0.3, 3.95, 0, g).rotation.z = 0.5; box(0.08, 1.2, 0.08, pan, -0.3, 3.95, 0, g).rotation.z = -0.5; box(1.6, 0.08, 0.1, pan, 0, 4.45, 0, g);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(g); return g;
+}
+function makeCar(color) { const g = new THREE.Group(); box(2.4, 0.7, 1.3, mat(color, { roughness: 0.45 }), 0, 0.55, 0, g); box(1.3, 0.55, 1.1, mat('#2a3640', { roughness: 0.3 }), -0.1, 1.12, 0, g); scene.add(g); return g; }
+function makeBarge() {
+  const g = new THREE.Group();
+  box(7, 0.7, 2.2, mat('#f2efe6', { roughness: 0.5 }), 0, 0.1, 0, g); box(4.2, 0.8, 1.8, mat('#2c3e4c', { roughness: 0.25 }), -0.4, 0.85, 0, g);
+  box(4.4, 0.1, 2, mat('#f2efe6'), -0.4, 1.3, 0, g); box(7.02, 0.16, 2.22, mat('#c8342c'), 0, 0.32, 0, g);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(g); return g;
+}
+
+// ---------- keyframe clips ----------
+const mixer = new THREE.AnimationMixer(scene);
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const Q = new THREE.Quaternion();
+function keyframe(obj, duration, fps, fn) {
+  const times = [], pos = [], quat = [], scl = [], n = Math.round(duration * fps);
+  for (let i = 0; i <= n; i++) {
+    const t = i / fps, s = fn(t); times.push(t); pos.push(s.p[0], s.p[1], s.p[2]);
+    Q.setFromAxisAngle(UP, s.yaw || 0); quat.push(Q.x, Q.y, Q.z, Q.w);
+    const k = s.s === undefined ? 1 : s.s; scl.push(k, k, k);
+  }
+  const clip = new THREE.AnimationClip('clip', duration, [new THREE.VectorKeyframeTrack('.position', times, pos), new THREE.QuaternionKeyframeTrack('.quaternion', times, quat), new THREE.VectorKeyframeTrack('.scale', times, scl)]);
+  const a = mixer.clipAction(clip, obj); a.play(); return a;
+}
+const ringPose = (R, th) => ({ p: [Math.cos(th) * R, 0.1, Math.sin(th) * R], yaw: Math.atan2(-Math.cos(th), -Math.sin(th)) });
+// trams round the Cerchia: six stops on the circle, easing in and out of each
+function ringTram(R, dir, phase) {
+  const n = 6, dwell = 3, move = R * Math.PI * 2 / n / 5.5, T = n * (dwell + move);
+  keyframe(makeTram(), T, 10, t => {
+    t = (t + phase * T) % T; const i = Math.floor(t / (dwell + move)), u = t - i * (dwell + move);
+    const k = u < dwell ? 0 : ease((u - dwell) / move);
+    return ringPose(R, dir * (i + k) * Math.PI * 2 / n + 0.3);
+  });
+}
+ringTram(47.2, 1, 0); ringTram(48.8, -1, 0.33); ringTram(47.2, 1, 0.55);
+const CARS = ['#c8342c', '#f3f1ea', '#2f5d8a', '#1e1e22', '#9fb4c4', '#7a7f86', '#e4b444', '#3d3d42'];
+[[45.6, 1], [50.4, -1], [45.6, 1], [50.4, -1], [45.6, 1]].forEach(([R, dir]) => {
+  const car = makeCar(pick(CARS)), T = range(26, 34), off = rnd() * Math.PI * 2;
+  keyframe(car, T, 6, t => ringPose(R, off + dir * t / T * Math.PI * 2));
+});
+[[-1.4, 1], [1.4, -1], [-1.4, 1]].forEach(([z, dir]) => {
+  const car = makeCar(pick(CARS)), T = range(9, 12), off = rnd() * T;
+  keyframe(car, T, 10, t => { const u = ((t + off) % T) / T, x = dir > 0 ? 52 + u * 46 : 98 - u * 46, edge = Math.min(x - 52, 98 - x); return { p: [x, 0.06, z], yaw: dir > 0 ? 0 : Math.PI, s: Math.min(1, edge / 2.5) }; });
+});
+function cruise(obj, z, x0, x1, T, off, y) {
+  keyframe(obj, T, 8, t => {
+    t = (t + off) % T; const half = T / 2, turn = 3;
+    let x, yaw;
+    if (t < half) { x = x0 + ease(Math.min(1, t / (half - turn))) * (x1 - x0); yaw = t > half - turn ? Math.PI * (t - half + turn) / turn : 0; }
+    else { const tt = t - half; x = x1 - ease(Math.min(1, tt / (half - turn))) * (x1 - x0); yaw = Math.PI + (tt > half - turn ? Math.PI * (tt - half + turn) / turn : 0); }
+    return { p: [x, y, z], yaw };
+  });
+}
+cruise(makeBarge(), 42.3, -88, -40, 50, 0, -1.25);
+{ const b = makeBarge(); b.scale.setScalar(0.6); keyframe(b, 30, 6, t => { const a = t / 30 * Math.PI * 2; return { p: [-41 + Math.cos(a) * 3.5, -1.25, 44.5 + Math.sin(a) * 2], yaw: Math.atan2(-Math.cos(a), -Math.sin(a)), s: 0.6 }; }); }
+// pigeons over the piazza
+{
+  const pivot = new THREE.Group(); scene.add(pivot);
+  const bm = new THREE.MeshBasicMaterial({ color: 0x8e9399, side: THREE.DoubleSide });
+  for (let i = 0; i < 10; i++) {
+    const bird = new THREE.Group(), a = i / 10 * Math.PI * 2, r = range(5, 12);
+    bird.position.set(Math.cos(a) * r, range(9, 18), Math.sin(a) * r); bird.rotation.y = -a;
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.25, 0, 0, -0.25, 0.9, 0, -0.35], 3));
+    const L = new THREE.Mesh(wg, bm), R = new THREE.Mesh(wg, bm); R.scale.x = -1; L.name = 'L'; R.name = 'R'; bird.add(L, R); pivot.add(bird);
+    const ph = rnd() * 6, times = [], ql = [], qr = [], ax = new THREE.Vector3(0, 0, 1);
+    for (let k = 0; k <= 12; k++) { times.push(k / 12 * 0.5); const ang = Math.sin(k / 12 * Math.PI * 2 + ph) * 0.6; Q.setFromAxisAngle(ax, ang); ql.push(Q.x, Q.y, Q.z, Q.w); Q.setFromAxisAngle(ax, -ang); qr.push(Q.x, Q.y, Q.z, Q.w); }
+    mixer.clipAction(new THREE.AnimationClip('flap', 0.5, [new THREE.QuaternionKeyframeTrack('L.quaternion', times, ql), new THREE.QuaternionKeyframeTrack('R.quaternion', times, qr)]), bird).play();
+  }
+  keyframe(pivot, 22, 2, t => ({ p: [-13, 0, 0], yaw: -t / 22 * Math.PI * 2 }));
+}
+keyframe(cloudPivot, 280, 0.5, t => ({ p: [0, 0, 0], yaw: t / 280 * Math.PI * 2 }));
+
+// ---------- time of day and fog ----------
+const TOD = {
+  day:   { top: '#6c9fcc', bot: '#e2e6e6', fog: '#d6dadc', sun: '#fff4e2', sunI: 1.5, sunP: [60, 95, 75], hs: '#e3e8ee', hg: '#7a705e', hI: 0.75, emi: 0, glow: 0, stars: 0, lamp: 0, water: '#3f7a78' },
+  dusk:  { top: '#37406e', bot: '#eba57c', fog: '#c99c8a', sun: '#ffac76', sunI: 1.1, sunP: [-150, 32, 40], hs: '#f2c2ae', hg: '#3f3648', hI: 0.5, emi: 0.6, glow: 0.7, stars: 0.15, lamp: 0.8, water: '#4a6683' },
+  night: { top: '#060812', bot: '#1c2238', fog: '#15182a', sun: '#a5b6ff', sunI: 0.3, sunP: [70, 100, -80], hs: '#45508a', hg: '#131317', hI: 0.3, emi: 1.1, glow: 1.4, stars: 0.85, lamp: 2.2, water: '#1b2f42' }
+};
+const cur = {}, tgt = {};
+function toState(p) { const o = {}; for (const k in p) o[k] = typeof p[k] === 'string' ? new THREE.Color(p[k]) : Array.isArray(p[k]) ? new THREE.Vector3().fromArray(p[k]) : p[k]; return o; }
+function lerpState(a, b, k) { for (const key in b) { const v = b[key]; if (v.isColor || v.isVector3) a[key].lerp(v, k); else a[key] += (v - a[key]) * k; } }
+let fogOn = false, fogAmt = 0;
+const fogGrey = new THREE.Color(0xc9ccca), tmpC = new THREE.Color();
+function applyState(s) {
+  skyUniforms.top.value.copy(s.top).lerp(tmpC.copy(s.fog).lerp(fogGrey, 0.4 * (1 - s.stars)), fogAmt * 0.9);
+  skyUniforms.bottom.value.copy(s.bot).lerp(s.fog, fogAmt);
+  scene.fog.color.copy(s.fog).lerp(tmpC.copy(fogGrey).multiplyScalar(0.25 + 0.75 * (1 - s.stars)), fogAmt * 0.5);
+  scene.fog.near = 280 - fogAmt * 250; scene.fog.far = 1000 - fogAmt * 830;
+  sun.color.copy(s.sun); sun.intensity = s.sunI * (1 - fogAmt * 0.55); sun.position.copy(s.sunP).normalize().multiplyScalar(220);
+  hemi.color.copy(s.hs); hemi.groundColor.copy(s.hg); hemi.intensity = s.hI * (1 + fogAmt * 0.3);
+  facadeMats.forEach(m => m.emissiveIntensity = s.emi);
+  vaultGlass.emissiveIntensity = s.glow * 0.7; spireLightMat.emissiveIntensity = s.glow * 1.4; GOLD.emissiveIntensity = 0.1 + s.glow * 0.7;
+  treeLightsMat.emissiveIntensity = s.lamp * 1.2;
+  starMat.opacity = s.stars * (1 - fogAmt); lampMat.emissiveIntensity = s.lamp;
+  waters.forEach(w => w.m.color.copy(s.water));
+  cloudMat.color.setRGB(1, 1, 1).lerp(s.fog, 0.35); cloudMat.opacity = 0.92 * (1 - fogAmt * 0.7);
+}
+function setTod(name, instant) {
+  Object.assign(tgt, toState(TOD[name]));
+  if (instant) { Object.assign(cur, toState(TOD[name])); applyState(cur); }
+  document.querySelectorAll('[data-tod]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tod === name)));
+  document.getElementById('note').classList.toggle('off', name === 'day');
+}
+document.querySelectorAll('[data-tod]').forEach(b => b.addEventListener('click', () => setTod(b.dataset.tod)));
+setTod('dusk', true);
+
+// ---------- landmarks ----------
+const PLACES = [
+  { name: 'Duomo di Milano', note: '135 spires', at: [11, 17, 0], look: [11, 8, 0], cam: [-30, 22, 30] },
+  { name: 'Madonnina', note: '108.5 m · 1774', at: [16, 30, 0], look: [16, 22, 0], cam: [-10, 6, 16] },
+  { name: 'Galleria Vittorio Emanuele II', note: '1877', at: [-11.5, 19, -21.5], look: [-11.5, 9, -18], cam: [-20, 18, 28] },
+  { name: 'Teatro alla Scala', note: '1778', at: [-11.5, 17, -42], look: [-11.5, 6, -40], cam: [-6, 10, 26] },
+  { name: 'Castello Sforzesco', note: '15th c.', at: [-50, 24, -24], look: [-60, 7, -24], cam: [38, 22, 30] },
+  { name: 'Arco della Pace', note: '1838', at: [-86, 15, -24], look: [-86, 6, -24], cam: [26, 8, 18] },
+  { name: 'Torre Velasca', note: '106 m · 1958', at: [15, 31, 36.5], look: [15, 14, 36.5], cam: [-30, 10, 34] },
+  { name: 'Navigli & Darsena', note: 'since 1177', at: [-60, 4, 42.3], look: [-58, 0, 42], cam: [26, 16, 26] },
+  { name: 'Palazzo Borromeo', note: '15th c.', at: [-36, 13, 2], look: [-36, 3, 4], cam: [10, 14, -22] },
+  { name: "Sant'Ambrogio", note: 'founded 379', at: [-49.6, 17, 21], look: [-48, 6, 16], cam: [-26, 12, 24] },
+  { name: 'Santa Maria delle Grazie', note: 'The Last Supper', at: [-69.5, 20, -4.5], look: [-72, 7, -4.5], cam: [30, 12, 24] },
+  { name: 'Bosco Verticale', note: '2014', at: [44, 30, -52], look: [44, 13, -52], cam: [-30, 10, 34] },
+  { name: 'UniCredit Tower', note: '231 m', at: [72, 62, -45], look: [64, 22, -40], cam: [-44, 18, 44] },
+  { name: 'Pirelli Tower', note: '127 m · 1960', at: [84, 36, -12], look: [84, 16, -12], cam: [-34, 14, 30] }
+];
+const labelsEl = document.getElementById('labels'), listEl = document.getElementById('places');
+let showLabels = true, fly = null;
+PLACES.forEach((p, i) => {
+  p.v = new THREE.Vector3().fromArray(p.at);
+  const l = document.createElement('div'); l.className = 'lbl'; l.textContent = p.name; l.addEventListener('click', () => flyTo(i)); labelsEl.appendChild(l); p.el = l;
+  const li = document.createElement('li'), b = document.createElement('button'); b.id = 'place-' + i;
+  const nm = document.createElement('b'), nt = document.createElement('span'); nm.textContent = p.name; nt.textContent = p.note; b.append(nm, nt);
+  b.addEventListener('click', () => flyTo(i)); li.appendChild(b); listEl.appendChild(li); p.btn = b;
+});
+function flyTo(i) {
+  const p = PLACES[i]; PLACES.forEach(q => q.btn.classList.toggle('active', q === p));
+  const look = new THREE.Vector3().fromArray(p.look);
+  fly = { t: 0, dur: reduceMotion ? 0.01 : 1.6, fromC: camera.position.clone(), fromT: controls.target.clone(), toT: look, toC: look.clone().add(new THREE.Vector3().fromArray(p.cam)) };
+  setRotate(false);
+}
+const vtmp = new THREE.Vector3();
+function updateLabels() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  PLACES.forEach(p => {
+    vtmp.copy(p.v).project(camera);
+    const vis = showLabels && vtmp.z < 1 && Math.abs(vtmp.x) < 1.05 && Math.abs(vtmp.y) < 1.05;
+    p.el.hidden = !vis;
+    if (vis) p.el.style.transform = `translate(${(vtmp.x * 0.5 + 0.5) * w}px, ${(-vtmp.y * 0.5 + 0.5) * h - 10}px) translate(-50%, -100%)`;
+  });
+}
+
+// ---------- controls ----------
+let playing = true;
+const playBtn = document.getElementById('btn-play');
+playBtn.addEventListener('click', () => {
+  playing = !playing; playBtn.setAttribute('aria-pressed', String(playing));
+  playBtn.querySelector('span').textContent = playing ? 'Pause' : 'Play';
+  playBtn.querySelector('svg').innerHTML = playing ? '<rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/>' : '<path d="M4 2.5v11l9.5-5.5z"/>';
+});
+const rotBtn = document.getElementById('btn-rotate');
+function setRotate(on) { controls.autoRotate = on; rotBtn.setAttribute('aria-pressed', String(on)); }
+setRotate(!reduceMotion);
+rotBtn.addEventListener('click', () => setRotate(!controls.autoRotate));
+const lblBtn = document.getElementById('btn-labels');
+lblBtn.addEventListener('click', () => { showLabels = !showLabels; lblBtn.setAttribute('aria-pressed', String(showLabels)); });
+const fogBtn = document.getElementById('btn-fog');
+fogBtn.addEventListener('click', () => { fogOn = !fogOn; fogBtn.setAttribute('aria-pressed', String(fogOn)); });
+controls.addEventListener('start', () => { fly = null; });
+function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < 720 ? 52 : 40; camera.updateProjectionMatrix(); }
+window.addEventListener('resize', resize); resize();
+if (window.innerWidth < 720) camera.position.set(145, 115, 175);
+
+// ---------- loop ----------
+const clock = new THREE.Clock(); let wt = 0;
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) { mixer.update(dt); wt += dt; }
+  fogAmt += ((fogOn ? 1 : 0) - fogAmt) * Math.min(1, dt * 0.7);
+  lerpState(cur, tgt, Math.min(1, dt * 2.2)); applyState(cur);
+  waters.forEach(w => {
+    const pa = w.g.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const x = w.base[i * 3] + w.ox, z = w.base[i * 3 + 2] + w.oz; pa.array[i * 3 + 1] = Math.sin(x * 0.4 + wt * 1.2) * 0.05 + Math.cos(z * 0.9 + x * 0.15 - wt * 0.9) * 0.04; }
+    pa.needsUpdate = true; w.g.computeVertexNormals();
+  });
+  if (fly) { fly.t += dt; const k = ease(Math.min(1, fly.t / fly.dur)); camera.position.lerpVectors(fly.fromC, fly.toC, k); controls.target.lerpVectors(fly.fromT, fly.toT, k); if (fly.t >= fly.dur) fly = null; }
+  controls.update(); renderer.render(scene, camera); updateLabels();
+  requestAnimationFrame(frame);
+}
+document.getElementById('loading').remove();
+frame();
+})();
+</script>
+
+</html>

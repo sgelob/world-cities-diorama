@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moskva Diorama</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ruslan+Display&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: full-bleed WebGL diorama; deep-ink panels pinned to the corners, Kremlin ruby as the single accent */
+:root {
+  --ink: rgba(16, 17, 28, 0.76);
+  --line: rgba(236, 226, 220, 0.14);
+  --fg: #f1ece6;
+  --muted: #b5aea8;
+  --accent: #e04a52;      /* Kremlin ruby */
+  --accent-ink: #fff5f2;
+  --gold: #e6b84f;
+  --display: "Ruslan Display", "Georgia", serif;
+  --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: #10111c; color: var(--fg); font-family: var(--body); overflow: hidden; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.panel { position: fixed; z-index: 5; background: var(--ink); -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+.brand { top: calc(16px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); padding: 14px 18px; max-width: min(340px, calc(100vw - 32px)); }
+.coords { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.brand h1 { margin: 6px 0 6px; font-family: var(--display); font-weight: 400; font-size: 42px; line-height: 1; letter-spacing: 0.02em; }
+.brand h1 span { color: var(--accent); }
+.brand p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.brand .clock { margin-top: 8px; font: 500 11px/1 var(--mono); color: var(--gold); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.controls { top: calc(16px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.seg { display: flex; gap: 2px; background: rgba(255,255,255,0.06); border-radius: 10px; padding: 3px; }
+.seg button, .tog { font: 600 12px/1 var(--body); color: var(--fg); background: transparent; border: 0; padding: 8px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.seg button small { display: block; font: 400 10px/1.2 var(--mono); color: var(--muted); margin-top: 3px; letter-spacing: 0.04em; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg button[aria-pressed="true"] small { color: rgba(255,245,242,0.75); }
+.row { display: flex; gap: 6px; }
+.tog { flex: 1; background: rgba(255,255,255,0.06); display: inline-flex; gap: 7px; align-items: center; justify-content: center; }
+.tog[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: #ff8a8f; }
+.tog svg { width: 13px; height: 13px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg button:hover:not([aria-pressed="true"]), .tog:hover { background: rgba(255,255,255,0.12); }
+.places { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); padding: 12px; width: 296px; max-height: calc(100vh - 250px); overflow-y: auto; scrollbar-width: thin; }
+.places h2 { margin: 2px 6px 8px; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.places ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.places li button { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: baseline; background: transparent; border: 0; color: var(--fg); padding: 6px 8px; border-radius: 8px; cursor: pointer; font: 600 13px/1.25 var(--body); }
+.places li button span { font: 400 10.5px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.places li button:hover, .places li button.active { background: rgba(224,74,82,0.18); }
+.places li button.active { color: #ff8a8f; }
+.hint { font: 400 10.5px/1.4 var(--mono); color: var(--muted); margin: 8px 6px 0; letter-spacing: 0.03em; }
+.note { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); padding: 12px 14px; max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--muted); transition: opacity .5s ease, transform .5s ease; }
+.note b { color: var(--fg); font-weight: 600; }
+.note .yr { font-family: var(--mono); color: #ff8a8f; }
+.note.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.labels { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.lbl { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap; font: 600 11.5px/1 var(--body); color: var(--fg); background: rgba(16,17,28,0.8); border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px 5px 8px; display: flex; gap: 6px; align-items: center; }
+.lbl::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.lbl::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 10px; background: rgba(241,236,230,0.55); }
+.lbl[hidden] { display: none !important; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; font: 400 12px var(--mono); color: var(--muted); letter-spacing: .08em; z-index: 1; }
+@media (max-width: 720px) {
+  .brand { padding: 10px 14px; } .brand h1 { font-size: 30px; } .brand p, .brand .clock { display: none; }
+  .controls { top: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .seg button { flex: 1; } .tog { padding: 8px 6px; }
+  .places { bottom: auto; top: calc(92px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); width: auto; padding: 6px; max-height: none; overflow: visible; }
+  .places h2, .places .hint { display: none; }
+  .places ol { display: flex; overflow-x: auto; gap: 4px; scrollbar-width: none; }
+  .places li button { white-space: nowrap; grid-template-columns: auto; } .places li button span { display: none; }
+  .note { display: none; } .lbl { font-size: 10.5px; }
+}
+@media (max-width: 720px) and (max-height: 520px) { .places { display: none; } }
+</style>
+
+<canvas id="scene" aria-label="3D diorama of central Moscow"></canvas>
+<div id="loading">Building Moskva…</div>
+<div class="labels" id="labels"></div>
+
+<header class="panel brand">
+  <div class="coords">55.7539° N · 37.6208° E · 156 m a.s.l.</div>
+  <h1>Москва<span>.</span></h1>
+  <p>The Kremlin on Borovitsky Hill, Red Square, the Moskva and its embankments, built in code and run on keyframe clips. Drag to orbit, scroll to zoom.</p>
+  <div class="clock" id="mclock">Spasskaya clock · --:-- MSK</div>
+</header>
+
+<div class="panel controls" role="group" aria-label="Scene controls">
+  <div class="seg" role="group" aria-label="Time of day">
+    <button id="tod-day" data-tod="day" aria-pressed="false">День<small>day</small></button>
+    <button id="tod-dusk" data-tod="dusk" aria-pressed="false">Сумерки<small>dusk</small></button>
+    <button id="tod-night" data-tod="night" aria-pressed="false">Ночь<small>night</small></button>
+  </div>
+  <div class="row">
+    <button class="tog" id="btn-play" aria-pressed="true" title="Play or pause the keyframe clips"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg><span>Pause</span></button>
+    <button class="tog" id="btn-snow" aria-pressed="false" title="Let it snow">Снег</button>
+    <button class="tog" id="btn-rotate" aria-pressed="true" title="Slowly orbit the city">Orbit</button>
+    <button class="tog" id="btn-labels" aria-pressed="true" title="Show landmark names">Labels</button>
+  </div>
+</div>
+
+<nav class="panel places" aria-label="Landmarks">
+  <h2>Fly to</h2>
+  <ol id="places"></ol>
+  <div class="hint">Cruise boats on the Moskva · crows over Ivan the Great</div>
+</nav>
+
+<aside class="panel note off" id="note">
+  <b>Рубиновые звёзды.</b> Five Kremlin towers carry ruby-glass stars, lit from inside since <span class="yr">1937</span>: Spasskaya, Nikolskaya, Troitskaya, Borovitskaya and Vodovzvodnaya. The Spasskaya clock in the scene shows the real Moscow time.
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+'use strict';
+if (!window.THREE) { document.getElementById('loading').textContent = 'Could not load three.js'; return; }
+THREE.ColorManagement.legacyMode = false;
+
+let seed = 0x1147;   // first chronicle mention, 1147
+function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+const pick = a => a[Math.floor(rnd() * a.length)];
+const range = (a, b) => a + rnd() * (b - a);
+const UP = new THREE.Vector3(0, 1, 0);
+
+// ---------- renderer / scene ----------
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xd3dbe2, 270, 980);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 2600);
+camera.position.set(118, 84, 128);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.target.set(0, 6, -2);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.maxPolarAngle = 1.42; controls.minDistance = 20; controls.maxDistance = 400;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+controls.autoRotateSpeed = 0.3;
+
+const hemi = new THREE.HemisphereLight(0xe1e8f2, 0x77705f, 0.75); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2dc, 1.5);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, near: 10, far: 480 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+sun.target.position.set(4, 0, 0); scene.add(sun, sun.target);
+
+const skyUniforms = { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } };
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+  uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = normalize(vP).y; float k = pow(clamp(h*1.6+0.08,0.0,1.0),0.55); gl_FragColor = vec4(mix(bottom, top, k),1.0); \n#include <encodings_fragment>\n }'
+})));
+const starGeo = new THREE.BufferGeometry();
+{ const p = []; for (let i = 0; i < 700; i++) { const th = rnd() * Math.PI * 2, ph = Math.acos(range(0.08, 1)); p.push(Math.sin(ph) * Math.cos(th) * 1100, Math.cos(ph) * 1100, Math.sin(ph) * Math.sin(th) * 1100); } starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+scene.add(new THREE.Points(starGeo, starMat));
+
+// ---------- helpers ----------
+const matCache = {};
+function mat(color, o) { const k = color + JSON.stringify(o || {}); if (!matCache[k]) matCache[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.88, metalness: 0 }, o || {})); return matCache[k]; }
+function mesh(geo, m, x, y, z, parent, shadow) { const o = new THREE.Mesh(geo, m); o.position.set(x || 0, y || 0, z || 0); if (shadow !== false) { o.castShadow = true; o.receiveShadow = true; } (parent || scene).add(o); return o; }
+function box(w, h, d, m, x, y, z, parent, shadow) { return mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z, parent, shadow); }
+function cyl(rt, rb, h, seg, m, x, y, z, parent) { return mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m, x, y, z, parent); }
+function flat(w, d, m, x, z, y) { const b = box(w, 0.06, d, m, x, (y || 0) + 0.03, z, null, false); b.receiveShadow = true; return b; }
+const snowables = [];
+function snowable(m, k) { snowables.push({ m, base: m.color.clone(), k: k || 0.85 }); return m; }
+
+const BAY = 2.0, FLOOR = 3.1, NX = 8, NY = 6;
+const facade = (function () {
+  const BW = 44, BH = 66, c = document.createElement('canvas'), e = document.createElement('canvas');
+  c.width = e.width = BW * NX; c.height = e.height = BH * NY;
+  const g = c.getContext('2d'), ge = e.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); ge.fillStyle = '#000'; ge.fillRect(0, 0, e.width, e.height);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const x0 = i * BW, y0 = j * BH, ww = 16, wh = 32, wx = x0 + (BW - ww) / 2, wy = y0 + 18;
+    g.fillStyle = '#eee9e0'; g.fillRect(x0, y0 + BH - 4, BW, 4);
+    g.fillStyle = '#f8f5ef'; g.fillRect(wx - 4, wy - 8, ww + 8, 4); g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+    g.fillStyle = '#2b3440'; g.fillRect(wx, wy, ww, wh);
+    g.fillStyle = '#f8f5ef'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh); g.fillRect(wx, wy + wh * 0.3, ww, 2);
+    if (rnd() < 0.42) { ge.fillStyle = pick(['#ffcf7a', '#ffbe5c', '#ffe3a8', '#ffd28a']); ge.fillRect(wx + 1, wy + 1, ww - 2, wh - 2); }
+  }
+  const map = new THREE.CanvasTexture(c), emi = new THREE.CanvasTexture(e);
+  [map, emi].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; });
+  return { map, emi };
+})();
+const facadeMats = [], facadeMatCache = {};
+function facadeMat(color) {
+  if (!facadeMatCache[color]) { const m = new THREE.MeshStandardMaterial({ color, map: facade.map, emissiveMap: facade.emi, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.9 }); facadeMatCache[color] = m; facadeMats.push(m); }
+  return facadeMatCache[color];
+}
+function facadeBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, U = BAY * NX, V = FLOOR * NY, off = Math.floor(rnd() * NX) / NX;
+  const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * spans[f][0] / U + off, uv.getY(i) * spans[f][1] / V); }
+  return g;
+}
+const WALLS = ['#e9c26e', '#f1e4c8', '#d98a6e', '#efe9de', '#c96a55', '#e7d3a6', '#b9c7c2', '#e8b77e', '#d7c2a0'];
+const ROOFS = ['#4f6e55', '#8a3c33', '#6c7279', '#5b7d6a', '#7c3530'].map(c => snowable(mat(c, { flatShading: true, metalness: 0.2, roughness: 0.6 })));
+const hipGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1); hipGeo.rotateY(Math.PI / 4); hipGeo.translate(0, 0.5, 0);
+const corniceMat = mat('#f3efe6');
+function building(x0, x1, z0, z1, floors, color, opts) {
+  opts = opts || {};
+  const w = x1 - x0, d = z1 - z0, h = floors * FLOOR, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, y0 = opts.y || 0, P = opts.parent;
+  mesh(facadeBox(w, h, d), facadeMat(color), cx, y0 + h / 2, cz, P);
+  box(w + 0.4, 0.45, d + 0.4, corniceMat, cx, y0 + h + 0.2, cz, P);
+  const r = mesh(hipGeo, opts.roof || pick(ROOFS), cx, y0 + h + 0.4, cz, P); r.scale.set(w + 0.2, Math.min(2.4, Math.min(w, d) * 0.4), d + 0.2);
+  return h;
+}
+function split(a0, a1, min, max) { const out = []; let a = a0; while (a1 - a > max) { const l = range(min, max); out.push([a, a + l]); a += l; } out.push([a, a1]); return out; }
+const reserved = [];
+const free = (x0, x1, z0, z1) => !reserved.some(r => x0 < r[1] && x1 > r[0] && z0 < r[3] && z1 > r[2]);
+function polySlab(pts, yBottom, height, topMat, sideMat) {
+  const s = new THREE.Shape(); pts.forEach(([x, z], i) => i ? s.lineTo(x, -z) : s.moveTo(x, -z));
+  const g = new THREE.ExtrudeGeometry(s, { depth: height, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, yBottom, 0);
+  const m = new THREE.Mesh(g, [topMat, sideMat || topMat]); m.receiveShadow = m.castShadow = true; scene.add(m); return m;
+}
+function roundedRect(x0, z0, x1, z1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, z0); s.lineTo(x1 - r, z0); s.quadraticCurveTo(x1, z0, x1, z0 + r); s.lineTo(x1, z1 - r); s.quadraticCurveTo(x1, z1, x1 - r, z1);
+  s.lineTo(x0 + r, z1); s.quadraticCurveTo(x0, z1, x0, z1 - r); s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0); return s;
+}
+function slab(x0, z0, x1, z1, r, yBottom, height, topMat, sideMat) {
+  const g = new THREE.ExtrudeGeometry(roundedRect(x0, -z1, x1, -z0, r), { depth: height, bevelEnabled: false, curveSegments: 6 });
+  g.rotateX(-Math.PI / 2); g.translate(0, yBottom, 0);
+  const m = new THREE.Mesh(g, [topMat, sideMat]); m.receiveShadow = m.castShadow = true; scene.add(m); return m;
+}
+
+// ---------- onion domes ----------
+const onionGeo = new THREE.LatheGeometry([[0.45, 0], [0.62, 0.12], [0.92, 0.42], [1.0, 0.7], [0.92, 0.98], [0.7, 1.28], [0.42, 1.58], [0.18, 1.86], [0.06, 2.08], [0.02, 2.3], [0, 2.35]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+const helmetGeo = new THREE.LatheGeometry([[1.0, 0], [1.0, 0.25], [0.96, 0.6], [0.82, 0.98], [0.58, 1.3], [0.3, 1.55], [0.1, 1.72], [0, 1.78]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+function patternTex(kind, a, b) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = a; g.fillRect(0, 0, 128, 128); g.fillStyle = b;
+  if (kind === 'spiral') { for (let i = -128; i < 256; i += 32) { g.beginPath(); g.moveTo(i, 128); g.lineTo(i + 16, 128); g.lineTo(i + 16 + 128, 0); g.lineTo(i + 128, 0); g.fill(); } }
+  else if (kind === 'chevron') { for (let y = 0; y < 128; y += 22) { g.beginPath(); for (let x = 0; x <= 128; x += 16) g.lineTo(x, y + ((x / 16) % 2 ? 9 : 0)); for (let x = 128; x >= 0; x -= 16) g.lineTo(x, y + 6 + ((x / 16) % 2 ? 9 : 0)); g.fill(); } }
+  else if (kind === 'diamond') { for (let y = 0; y < 128; y += 24) for (let x = (y / 24) % 2 * 12; x < 128; x += 24) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8, y + 12); g.lineTo(x, y + 24); g.lineTo(x - 8, y + 12); g.fill(); } }
+  else if (kind === 'stars') { g.font = '22px serif'; for (let y = 10; y < 128; y += 28) for (let x = (y / 28 | 0) % 2 * 16 + 8; x < 128; x += 32) g.fillText('★', x, y + 10); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 1); t.encoding = THREE.sRGBEncoding; return t;
+}
+const GOLD = mat('#e6b84f', { metalness: 0.45, roughness: 0.3 });
+const SILVER = snowable(mat('#c7ccd2', { metalness: 0.4, roughness: 0.35 }), 0.5);
+const BASIL = [
+  new THREE.MeshStandardMaterial({ map: patternTex('spiral', '#d33a2f', '#2f8a4a'), roughness: 0.6 }),
+  new THREE.MeshStandardMaterial({ map: patternTex('spiral', '#2b5fa8', '#f1ece2'), roughness: 0.6 }),
+  new THREE.MeshStandardMaterial({ map: patternTex('chevron', '#e8c03a', '#2f8a4a'), roughness: 0.6 }),
+  new THREE.MeshStandardMaterial({ map: patternTex('diamond', '#d33a2f', '#f1ece2'), roughness: 0.6 }),
+  new THREE.MeshStandardMaterial({ map: patternTex('spiral', '#e8c03a', '#c3362c'), roughness: 0.6 }),
+  new THREE.MeshStandardMaterial({ map: patternTex('chevron', '#2f8a4a', '#f1ece2'), roughness: 0.6 })
+];
+const STARRY = new THREE.MeshStandardMaterial({ map: patternTex('stars', '#2c4f9e', '#e6b84f'), roughness: 0.5 });
+function cross(parent, x, y, z, s) { s = s || 1; box(0.07 * s, 0.9 * s, 0.07 * s, GOLD, x, y + 0.45 * s, z, parent, false); box(0.45 * s, 0.07 * s, 0.07 * s, GOLD, x, y + 0.62 * s, z, parent, false); }
+function onion(parent, x, y, z, r, m, withCross) { const o = mesh(onionGeo, m, x, y, z, parent); o.scale.setScalar(r); if (withCross !== false) cross(parent, x, y + 2.3 * r, z, r * 0.9); return o; }
+// small Moscow parish church: body, drum and onion, a tent-roofed bell tower
+function church(x, z, color, domeM, parent, y0) {
+  const g = new THREE.Group(); g.position.set(x, y0 || 0, z); (parent || scene).add(g);
+  const w = mat(color);
+  box(3.4, 3.6, 4, w, 0, 1.8, 0, g); box(2.4, 2.6, 1.4, w, 0, 1.3, 2.6, g);
+  const r = mesh(hipGeo, pick(ROOFS), 0, 3.6, 0, g); r.scale.set(3.6, 1.2, 4.2);
+  cyl(0.6, 0.6, 1.6, 12, w, 0, 4.6, 0, g); onion(g, 0, 5.4, 0, 0.7, domeM);
+  box(1.6, 5.4, 1.6, w, 0, 2.7, -3.2, g); cyl(0.6, 0.75, 1.2, 8, w, 0, 6, -3.2, g);
+  mesh(new THREE.ConeGeometry(0.75, 2.4, 8), domeM === GOLD ? ROOFS[0] : domeM, 0, 7.8, -3.2, g); onion(g, 0, 9, -3.2, 0.3, GOLD);
+  return g;
+}
+
+// ---------- island & ground ----------
+const grass = snowable(mat('#6f8f55'), 0.9), pave = snowable(mat('#8f8c87'), 0.7), cobble = snowable(mat('#5b5452'), 0.65), asphalt = snowable(mat('#6b6a68'), 0.5);
+slab(-96, -60, 104, 60, 9, -16, 12, snowable(mat('#6b8a50'), 0.9), mat('#6d5440'));
+slab(-94, -58, 102, 58, 8, -24, 8, mat('#564434'), mat('#564434'));
+slab(-90, -55, 98, 55, 7, -30, 6, mat('#463a30'), mat('#463a30'));
+slab(-92, -57, 100, 20, 5, -4, 4, pave, mat('#b9a98a'));    // north bank
+slab(-92, 34, 100, 57, 5, -4, 4, pave, mat('#b9a98a'));     // Zamoskvorechye
+flat(192, 2.4, asphalt, 4, 18.9);                            // Kremlevskaya / Moskvoretskaya naberezhnaya
+flat(192, 2.6, asphalt, 4, 35.5);
+// the Moskva
+const waters = [];
+{
+  const body = new THREE.Mesh(new THREE.BoxGeometry(192, 1.4, 14), new THREE.MeshStandardMaterial({ color: 0x2c5260, transparent: true, opacity: 0.85, roughness: 0.25 }));
+  body.position.set(4, -3.3, 27); scene.add(body);
+  box(192, 0.2, 14, mat('#3d4a40'), 4, -3.9, 27, null, false);
+  const g = new THREE.PlaneGeometry(192, 14, 120, 10); g.rotateX(-Math.PI / 2);
+  const m = new THREE.MeshStandardMaterial({ color: 0x3b7280, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.92, flatShading: true });
+  const s = new THREE.Mesh(g, m); s.position.set(4, -2.6, 27); s.receiveShadow = true; scene.add(s);
+  waters.push({ g, m, base: g.attributes.position.array.slice(), ox: 4, oz: 27 });
+  const granite = mat('#a99f96'); box(192, 4, 0.5, granite, 4, -2, 20.05, null, false); box(192, 4, 0.5, granite, 4, -2, 33.95, null, false);
+  box(192, 0.7, 0.35, granite, 4, 0.35, 19.9); box(192, 0.7, 0.35, granite, 4, 0.35, 34.1);
+}
+
+// ---------- Kremlin ----------
+const SW = [-44, 17], SE = [6, 17], NC = [6, -30], TRI = [SW, SE, NC];
+const CEN = [(SW[0] + SE[0] + NC[0]) / 3, (SW[1] + SE[1] + NC[1]) / 3];
+function triDist(x, z) {
+  let m = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const a = TRI[i], b = TRI[(i + 1) % 3]; let nx = -(b[1] - a[1]), nz = b[0] - a[0]; const l = Math.hypot(nx, nz); nx /= l; nz /= l;
+    if ((CEN[0] - a[0]) * nx + (CEN[1] - a[1]) * nz < 0) { nx = -nx; nz = -nz; }
+    m = Math.min(m, (x - a[0]) * nx + (z - a[1]) * nz);
+  }
+  return m;
+}
+const nearKremlin = (x0, x1, z0, z1, mg) => [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]].some(([x, z]) => triDist(x, z) > -mg);
+const KY = 0.8;
+polySlab(TRI, 0, KY, grass, mat('#b0a48e'));
+polySlab([[-24, 14.5], [4, 14.5], [4, -6], [-14, -6], [-24, 6]], KY, 0.05, cobble);   // Cathedral Square and Ivanovskaya
+// Alexander Garden along the west wall
+const wd = [NC[0] - SW[0], NC[1] - SW[1]], wl = Math.hypot(wd[0], wd[1]), wn = [wd[1] / wl, -wd[0] / wl];   // outward normal (west)
+const off = (p, k) => [p[0] - wn[0] * k * -1, p[1] - wn[1] * k * -1];
+polySlab([SW, NC, off(NC, 9), off(SW, 9)], 0, 0.07, snowable(mat('#6e9452'), 0.9));
+const brickK = snowable(mat('#b13a2e', { roughness: 0.8 }), 0.18), brickKd = mat('#963026'), whiteStone = mat('#efe9dc');
+const tentGreen = snowable(mat('#3e7a5a', { flatShading: true, roughness: 0.6 }), 0.6);
+const merlonGeo = (() => { const s = new THREE.Shape(); [[-0.32, 0], [0.32, 0], [0.32, 1.0], [0, 0.55], [-0.32, 1.0]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); const g = new THREE.ExtrudeGeometry(s, { depth: 0.55, bevelEnabled: false }); g.translate(0, 0, -0.275); return g; })();
+const merlonSpots = [];
+function wall(a, b, h) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const w = box(L, h, 1.6, brickK, (a[0] + b[0]) / 2, h / 2, (a[1] + b[1]) / 2); w.rotation.y = ang;
+  for (let s = 0.9; s < L - 0.6; s += 0.95) merlonSpots.push([a[0] + (b[0] - a[0]) * s / L, h, a[1] + (b[1] - a[1]) * s / L, ang]);
+}
+wall(SW, SE, 4.6); wall(SE, NC, 4.8); wall(NC, SW, 4.6);
+{
+  const im = new THREE.InstancedMesh(merlonGeo, brickK, merlonSpots.length), o = new THREE.Object3D();
+  merlonSpots.forEach(([x, y, z, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+  im.castShadow = true; scene.add(im);
+}
+// ruby stars
+const rubyMat = new THREE.MeshStandardMaterial({ color: 0xb3122a, emissive: 0xff2a3a, emissiveIntensity: 0.5, roughness: 0.3, metalness: 0.1 });
+const starShape = (r1, r2) => { const s = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? r2 : r1, a = k / 10 * Math.PI * 2 + Math.PI / 2; k ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; };
+const rubyGeo = new THREE.ExtrudeGeometry(starShape(0.9, 0.38), { depth: 0.22, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 1 }); rubyGeo.translate(0, 0, -0.11);
+const rubies = [];
+function rubyStar(parent, y) { const s = mesh(rubyGeo, rubyMat, 0, y + 0.9, 0, parent); const s2 = mesh(rubyGeo, rubyMat, 0, y + 0.9, 0, parent); s2.rotation.y = Math.PI / 2; rubies.push(s); return s; }
+// a Kremlin tower: brick shaft, white-stone trims, stacked tiers, green tent, ruby star or weathervane
+function tower(x, z, o) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  let y = 0;
+  if (o.round) { cyl(o.w / 2, o.w / 2 + 0.2, o.h, 20, brickK, 0, o.h / 2, 0, g); cyl(o.w / 2 + 0.35, o.w / 2 + 0.35, 0.7, 20, brickKd, 0, o.h - 0.3, 0, g); }
+  else { box(o.w, o.h, o.w, brickK, 0, o.h / 2, 0, g); box(o.w + 0.5, 0.6, o.w + 0.5, brickKd, 0, o.h - 0.2, 0, g); }
+  y = o.h;
+  (o.tiers || []).forEach(([kind, r, h]) => {
+    if (kind === 'box') { box(r, h, r, brickK, 0, y + h / 2, 0, g); box(r + 0.3, 0.25, r + 0.3, whiteStone, 0, y + h, 0, g); }
+    else { cyl(r, r, h, 8, brickK, 0, y + h / 2, 0, g); cyl(r + 0.15, r + 0.15, 0.25, 8, whiteStone, 0, y + h, 0, g); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; box(0.18, h * 0.6, 0.06, mat('#2a2324'), Math.cos(a) * r * 0.93, y + h * 0.5, Math.sin(a) * r * 0.93, g).rotation.y = -a + Math.PI / 2; } }
+    y += h;
+  });
+  if (o.tent) { mesh(new THREE.ConeGeometry(o.tentR || 1.4, o.tent, 8), tentGreen, 0, y + o.tent / 2, 0, g); y += o.tent; }
+  if (o.star) rubyStar(g, y); else { cyl(0.05, 0.05, 1.2, 5, GOLD, 0, y + 0.6, 0, g); mesh(new THREE.SphereGeometry(0.18, 8, 6), GOLD, 0, y + 0.3, 0, g); }
+  g.userData.top = y; return g;
+}
+const westAt = t => [SW[0] + (NC[0] - SW[0]) * t, SW[1] + (NC[1] - SW[1]) * t];
+tower(SW[0], SW[1], { round: true, w: 6, h: 9, tiers: [['oct', 2.1, 2.5], ['oct', 1.6, 1.6]], tent: 4.6, tentR: 1.7, star: true });   // Vodovzvodnaya
+tower(SE[0], SE[1], { round: true, w: 5.2, h: 10, tiers: [['oct', 1.7, 2.2]], tent: 5, tentR: 1.6 });                                   // Beklemishevskaya
+tower(NC[0], NC[1], { round: true, w: 7, h: 10, tiers: [['oct', 2.2, 2.4]], tent: 3.6, tentR: 2.3 });                                   // Corner Arsenal
+const SPASS = tower(6, 4, { w: 5.2, h: 9, tiers: [['box', 4.4, 5], ['oct', 1.9, 2.6], ['oct', 1.5, 1.6]], tent: 6.4, tentR: 1.55, star: true });
+tower(6, -16, { w: 3.6, h: 7.5, tent: 4, tentR: 1.9 });                                                                                  // Senate Tower
+tower(6, -24, { w: 4, h: 8.5, tiers: [['oct', 1.6, 3.2]], tent: 7.5, tentR: 1.3, star: true });                                          // Nikolskaya
+tower(-18, 17, { w: 4, h: 7, tent: 4, tentR: 2.0 });                                                                                     // Tainitskaya
+tower(-31, 17, { w: 3.2, h: 6, tent: 3.4, tentR: 1.6 }); tower(-6, 17, { w: 3.2, h: 6, tent: 3.4, tentR: 1.6 });
+tower(6, 11, { w: 3, h: 6, tent: 3, tentR: 1.5 });
+{ const [x, z] = westAt(0.22); tower(x, z, { w: 4.6, h: 6, tiers: [['box', 3.8, 3], ['box', 3, 2.4], ['box', 2.2, 2]], tent: 4, tentR: 1.2, star: true }); }   // Borovitskaya
+{ const [x, z] = westAt(0.6); tower(x, z, { w: 5.4, h: 10, tiers: [['box', 4.4, 3.2], ['oct', 1.9, 2.6], ['oct', 1.5, 1.8]], tent: 6, tentR: 1.5, star: true }); }  // Troitskaya
+{ const [x, z] = westAt(0.42); tower(x, z, { w: 3.4, h: 6.4, tent: 3.6, tentR: 1.7 }); }
+{ const [x, z] = westAt(0.8); tower(x, z, { w: 3.4, h: 6.4, tent: 3.6, tentR: 1.7 }); }
+// Spasskaya clock: four faces, hands set to the real Moscow time
+const clockHands = [];
+{
+  const yC = 9 + 2.6, dialM = mat('#1d2433', { roughness: 0.4 }), ringM = GOLD;
+  [[0, 1], [1, 0], [0, -1], [-1, 0]].forEach(([nx, nz]) => {
+    const pv = new THREE.Group(); pv.position.set(nx * 2.23, yC, nz * 2.23); pv.rotation.y = Math.atan2(nx, nz); SPASS.add(pv);
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(1.45, 28), dialM); pv.add(dial);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.5, 28), ringM); ring.position.z = 0.01; pv.add(ring);
+    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; const t = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.02), ringM); t.position.set(Math.sin(a) * 1.1, Math.cos(a) * 1.1, 0.02); t.rotation.z = -a; pv.add(t); }
+    const hg = new THREE.BoxGeometry(0.13, 0.75, 0.03); hg.translate(0, 0.32, 0.04); const mg = new THREE.BoxGeometry(0.08, 1.1, 0.03); mg.translate(0, 0.5, 0.05);
+    const H = new THREE.Mesh(hg, ringM), M = new THREE.Mesh(mg, ringM); pv.add(H, M); clockHands.push({ H, M });
+  });
+}
+const clockEl = document.getElementById('mclock');
+function setClock() {
+  const d = new Date(Date.now() + 3 * 3600e3), h = d.getUTCHours(), m = d.getUTCMinutes(), s = d.getUTCSeconds();
+  const am = (m + s / 60) / 60 * Math.PI * 2, ah = ((h % 12) + m / 60) / 12 * Math.PI * 2;
+  clockHands.forEach(c => { c.M.rotation.z = -am; c.H.rotation.z = -ah; });
+  clockEl.textContent = 'Spasskaya clock · ' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ' MSK';
+}
+setClock(); setInterval(setClock, 10000);
+
+// inside the walls
+const KG = new THREE.Group(); KG.position.y = KY; scene.add(KG);
+const IVAN = new THREE.Vector3(-8, KY, 1);
+{
+  // Ivan the Great Bell Tower
+  const g = new THREE.Group(); g.position.copy(IVAN); scene.add(g);
+  const wm = whiteStone; let y = 0;
+  [[2.6, 8], [2.2, 6], [1.8, 5]].forEach(([r, h]) => { cyl(r, r + 0.1, h, 8, wm, 0, y + h / 2, 0, g); cyl(r + 0.25, r + 0.25, 0.4, 8, mat('#f7f3ea'), 0, y + h, 0, g); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; box(0.5, h * 0.5, 0.06, mat('#2a2a2e'), Math.cos(a) * r * 0.93, y + h * 0.55, Math.sin(a) * r * 0.93, g).rotation.y = -a + Math.PI / 2; } y += h; });
+  cyl(1.3, 1.5, 3, 16, wm, 0, y + 1.5, 0, g); y += 3;
+  onion(g, 0, y, 0, 1.5, GOLD);
+  box(4, 9, 4.4, wm, -3.6, 4.5, 0.4, g); cyl(1.0, 1.0, 1.6, 12, wm, -3.6, 9.8, 0.4, g); onion(g, -3.6, 10.6, 0.4, 0.9, GOLD);   // Assumption Belfry
+}
+// Cathedral Square: Assumption (5 gold), Archangel (silver), Annunciation (gold cluster)
+function cathedral(x, z, w, d, h, domes, domeM, big) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); KG.add(g);
+  box(w, h, d, whiteStone, 0, h / 2, 0, g);
+  for (let i = 0; i < 4; i++) { const a = box(w / 4 - 0.1, 0.6, d + 0.1, mat('#f7f3ea'), -w / 2 + w / 8 + i * w / 4, h + 0.1, 0, g); }
+  for (let i = 0; i < 3; i++) box(0.4, h * 0.45, 0.06, mat('#2a2a2e'), -w / 3 + i * w / 3, h * 0.55, d / 2 + 0.02, g);
+  box(w + 0.1, 0.5, d + 0.1, SILVER, 0, h + 0.4, 0, g);
+  domes.forEach(([dx, dz, s]) => { cyl(0.55 * s, 0.6 * s, 1.8 * s, 12, whiteStone, dx, h + 0.6 + 0.9 * s, dz, g); onion(g, dx, h + 0.6 + 1.8 * s, dz, 0.68 * s, domeM); });
+  return g;
+}
+cathedral(-14, 0, 5.4, 6.2, 6, [[0, 0, 1.4], [-1.6, -1.8, 1], [1.6, -1.8, 1], [-1.6, 1.8, 1], [1.6, 1.8, 1]], GOLD);
+cathedral(-5, 7.5, 4.4, 5.4, 5.2, [[0, 0, 1.2], [-1.3, -1.6, 0.85], [1.3, -1.6, 0.85], [-1.3, 1.6, 0.85], [1.3, 1.6, 0.85]], SILVER);
+cathedral(-17, 7.2, 3.6, 4.2, 4.6, [[0, 0, 1.0], [-1.1, -1.2, 0.7], [1.1, -1.2, 0.7], [-1.1, 1.2, 0.7], [1.1, 1.2, 0.7]], GOLD);
+// Grand Kremlin Palace
+building(-33, -19.5, 9.4, 14.2, 3, '#efe5c8', { y: KY, roof: ROOFS[0] });
+box(4.2, 2.4, 3.2, mat('#efe5c8'), -26.25, KY + 10.9, 11.8);
+mesh(new THREE.SphereGeometry(1.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), GOLD, -26.25, KY + 12.1, 11.8);
+// Kremlin Senate: a triangle of yellow wings and the green dome facing Red Square
+{
+  const yel = '#e9c26e', pts = [[1.5, -9], [-10.5, -16], [1.5, -23]];
+  for (let i = 0; i < 3; i++) {
+    const a = pts[i], b = pts[(i + 1) % 3], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const m = mesh(facadeBox(L, 3 * FLOOR, 2.6), facadeMat(yel), (a[0] + b[0]) / 2, KY + 1.5 * FLOOR, (a[1] + b[1]) / 2); m.rotation.y = ang;
+    const r = mesh(hipGeo, ROOFS[0], (a[0] + b[0]) / 2, KY + 3 * FLOOR, (a[1] + b[1]) / 2); r.scale.set(L, 1.2, 2.8); r.rotation.y = ang;
+  }
+  cyl(2.5, 2.5, 10.5, 24, facadeMat('#f0e4c4'), 2.2, KY + 5.25, -16);
+  mesh(new THREE.SphereGeometry(2.7, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), tentGreen, 2.2, KY + 10.5, -16).scale.y = 0.8;
+  cyl(0.06, 0.06, 2.6, 5, mat('#cfcfcf'), 2.2, KY + 13.8, -16);
+}
+
+// ---------- Red Square ----------
+flat(13.4, 50, cobble, 14.5, -11);
+reserved.push([7, 31, -45, 20], [22, 47, 1, 20], [34, 50, -54, -34], [-78, -54, -3, 19], [52, 84, 2, 19], [-78, -56, 37, 55]);
+// Lenin's Mausoleum
+{
+  const g = new THREE.Group(); g.position.set(9.8, 0, -16); scene.add(g);
+  const red = mat('#6d2a2a', { roughness: 0.5 }), blk = mat('#252022', { roughness: 0.5 });
+  [[4.6, 1.2, 8, red], [3.8, 0.6, 7, blk], [3.2, 1.0, 5.8, red], [2.6, 0.5, 4.8, blk], [2.0, 0.9, 3.8, red]].reduce((y, [w, h, d, m]) => { box(w, h, d, m, 0, y + h / 2, 0, g); return y + h; }, 0);
+  for (let i = 0; i < 6; i++) cyl(0.08, 0.08, 0.9, 6, blk, -0.7 + (i % 2) * 1.4, 4.65, -1.4 + Math.floor(i / 2) * 1.4, g);
+  box(2.2, 0.35, 4, red, 0, 5.25, 0, g);
+}
+// Lobnoye Mesto and the Minin & Pozharsky monument
+cyl(1.5, 1.6, 0.9, 20, whiteStone, 17.5, 0.45, 4);
+box(1.6, 2.2, 2.4, mat('#9a8f86'), 13.6, 1.1, 6.2); mesh(new THREE.CapsuleGeometry(0.35, 1.0, 3, 8), mat('#6e6a52', { metalness: 0.4 }), 13.6, 3.0, 5.8); mesh(new THREE.CapsuleGeometry(0.32, 0.8, 3, 8), mat('#6e6a52', { metalness: 0.4 }), 13.6, 2.8, 6.7);
+// Saint Basil's Cathedral
+const BASIL_C = new THREE.Vector3(14.5, 0, 12.5);
+{
+  const g = new THREE.Group(); g.position.copy(BASIL_C); scene.add(g);
+  const red = mat('#b4442f'), cream = mat('#efe2c6');
+  box(9.4, 2.2, 8.6, red, 0, 1.1, 0, g); box(9.6, 0.3, 8.8, cream, 0, 2.25, 0, g);
+  cyl(1.9, 2.1, 6, 8, red, 0, 5.2, 0, g); cyl(2.2, 2.2, 0.4, 8, cream, 0, 8.3, 0, g);
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; mesh(new THREE.ConeGeometry(0.4, 1.0, 4), cream, Math.cos(a) * 1.9, 8.9, Math.sin(a) * 1.9, g); }
+  mesh(new THREE.ConeGeometry(1.75, 7.2, 8), mat('#c25a3c', { flatShading: true }), 0, 12.1, 0, g);
+  cyl(0.38, 0.4, 0.8, 10, cream, 0, 16, 0, g); onion(g, 0, 16.3, 0, 0.55, GOLD);
+  const chapels = [[0, -3.3, 1.35, 4.8, 0], [3.3, 0, 1.35, 4.8, 1], [0, 3.3, 1.35, 4.8, 2], [-3.3, 0, 1.35, 4.8, 3], [2.5, -2.5, 0.95, 3.4, 4], [2.5, 2.5, 0.95, 3.4, 5], [-2.5, 2.5, 0.95, 3.4, 1], [-2.5, -2.5, 0.95, 3.4, 0]];
+  chapels.forEach(([x, z, r, h, d]) => {
+    cyl(r, r + 0.1, h, 8, red, x, 2.4 + h / 2, z, g); cyl(r + 0.12, r + 0.12, 0.25, 8, cream, x, 2.4 + h, z, g);
+    cyl(r * 0.72, r * 0.72, 0.8, 12, cream, x, 2.4 + h + 0.4, z, g);
+    onion(g, x, 2.4 + h + 0.7, z, r * 0.95, BASIL[d]);
+  });
+  // bell tower
+  box(2, 5.4, 2, red, 4.8, 2.7, 4.6, g); cyl(0.9, 0.9, 1.6, 8, cream, 4.8, 6.2, 4.6, g);
+  mesh(new THREE.ConeGeometry(0.95, 3.2, 8), tentGreen, 4.8, 8.6, 4.6, g); onion(g, 4.8, 10.1, 4.6, 0.35, GOLD);
+}
+// GUM, with three glass vaults and the winter light garlands
+const garlandMat = new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe2a0, emissiveIntensity: 0 });
+{
+  const H = 3 * FLOOR;
+  mesh(facadeBox(8, H, 36), facadeMat('#ece2cf'), 26, H / 2, -14);
+  box(8.4, 0.5, 36.4, corniceMat, 26, H + 0.25, -14);
+  const vault = new THREE.CylinderGeometry(1.25, 1.25, 34, 16, 1, false, 0, Math.PI); vault.rotateX(Math.PI / 2); vault.rotateZ(Math.PI / 2);
+  const glass = snowable(new THREE.MeshStandardMaterial({ color: 0xa9c4d4, metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85 }), 0.8);
+  [23.6, 26, 28.4].forEach(x => mesh(vault, glass, x, H + 0.5, -14));
+  [-31, -14, 3].forEach(z => { box(2.6, 2.6, 3, facadeMat('#ece2cf'), 22.8, H + 1.3, z); mesh(new THREE.ConeGeometry(1.4, 2.6, 4), SILVER, 22.8, H + 3.9, z).rotation.y = Math.PI / 4; });
+  const gl = (w, h, d, x, y, z) => box(w, h, d, garlandMat, x, y, z, null, false);
+  gl(0.12, 0.12, 36, 21.9, H + 0.55, -14); gl(0.12, 0.12, 36, 21.9, H * 0.66, -14); gl(0.12, 0.12, 36, 21.9, H * 0.33, -14);
+  for (let z = -31; z <= 3; z += 4.25) gl(0.12, H, 0.12, 21.9, H / 2, z);
+}
+// State Historical Museum
+{
+  const g = new THREE.Group(); scene.add(g);
+  const red = facadeMat('#ad3e2e'), silverTent = SILVER;
+  mesh(facadeBox(12, 8, 7), red, 13, 4, -40.5, g);
+  const r = mesh(hipGeo, ROOFS[1], 13, 8, -40.5, g); r.scale.set(12.2, 1.6, 7.2);
+  [[9, 7.8], [17, 7.8], [13, 10.5]].forEach(([x, h], i) => {
+    box(2.2, h, 2.2, mat('#ad3e2e'), x, h / 2, -37.2, g);
+    mesh(new THREE.ConeGeometry(1.5, i === 2 ? 6 : 4.6, 4), silverTent, x, h + (i === 2 ? 3 : 2.3), -37.2, g).rotation.y = Math.PI / 4;
+  });
+  [[7.5, -43.6], [18.5, -43.6], [11, -43.6], [15, -43.6]].forEach(([x, z]) => { box(1.2, 9.5, 1.2, mat('#ad3e2e'), x, 4.75, z, g); mesh(new THREE.ConeGeometry(0.9, 2.6, 4), silverTent, x, 10.8, z, g).rotation.y = Math.PI / 4; });
+}
+church(23.2, -37, '#c8463a', tentGreen);   // Kazan Cathedral
+
+// ---------- Zaryadye Park and its floating bridge ----------
+{
+  polySlab([[22, 20], [47, 20], [47, 2], [22, 2]], 0, 0.08, snowable(mat('#7aa05c'), 0.9));
+  [[29, 12, 6, 1.6], [38, 9, 7, 2.2], [42, 16, 4, 1.2]].forEach(([x, z, r, h]) => { const m = mesh(new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), snowable(mat('#6f9850', { flatShading: true }), 0.9), x, 0, z); m.scale.set(r, h, r * 0.8); });
+  polySlab([[30, 19.8], [38, 19.8], [34.7, 28.4], [33.3, 28.4]], -0.45, 0.45, mat('#d8d4cc'), mat('#bdb8ae'));
+  const gl = new THREE.MeshStandardMaterial({ color: 0xbfd8e4, transparent: true, opacity: 0.45, roughness: 0.1 });
+  [[30, 19.8, 33.3, 28.4], [38, 19.8, 34.7, 28.4]].forEach(([ax, az, bx, bz]) => { const L = Math.hypot(bx - ax, bz - az); const m = box(L, 0.9, 0.08, gl, (ax + bx) / 2, 0.45, (az + bz) / 2, null, false); m.rotation.y = -Math.atan2(bz - az, bx - ax); });
+  church(26, 4.2, '#f0e6d6', GOLD); church(33, 4, '#e9b9a4', tentGreen); church(40, 4.2, '#f3efe6', STARRY);
+}
+
+// ---------- bridges ----------
+function archBridge(xc, width, holes, color) {
+  const s = new THREE.Shape(); s.moveTo(19.6, -4); s.lineTo(34.4, -4); s.lineTo(34.4, 0); s.lineTo(19.6, 0); s.lineTo(19.6, -4);
+  holes.forEach(([u0, u1, top]) => { const h = new THREE.Path(), c = (u0 + u1) / 2, rx = (u1 - u0) / 2, spring = -2.9, ry = top - spring; h.moveTo(u0, -3.9); h.lineTo(u0, spring); h.absellipse(c, spring, rx, ry, Math.PI, 0, true); h.lineTo(u1, -3.9); h.lineTo(u0, -3.9); s.holes.push(h); });
+  const g = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false, curveSegments: 18 }); g.rotateY(-Math.PI / 2); g.translate(xc + width / 2, 0, 0);
+  const m = new THREE.Mesh(g, mat(color)); m.castShadow = m.receiveShadow = true; scene.add(m);
+  box(0.4, 0.8, 14.8, mat('#6a6f70'), xc - width / 2 + 0.2, 0.4, 27); box(0.4, 0.8, 14.8, mat('#6a6f70'), xc + width / 2 - 0.2, 0.4, 27);
+  box(width - 0.8, 0.05, 14.8, mat('#5f5e5c'), xc, 0.03, 27, null, false);
+}
+archBridge(14, 8, [[20.6, 33.4, -0.8]], '#c9c2b4');                               // Bolshoy Moskvoretsky (1938)
+archBridge(-52, 9, [[20.4, 22.4, -1.2], [23, 31, -0.8], [31.6, 33.6, -1.2]], '#8f9a96');   // Bolshoy Kamenny (1938)
+
+// ---------- Cathedral of Christ the Saviour ----------
+{
+  const g = new THREE.Group(); g.position.set(-66, 0, 8); scene.add(g);
+  const wm = mat('#f4f1ea');
+  box(16, 1.4, 16, mat('#b9a98e'), 0, 0.7, 0, g);
+  box(11, 10, 11, wm, 0, 6.4, 0, g);
+  [[0, 5.6], [5.6, 0], [0, -5.6], [-5.6, 0]].forEach(([x, z]) => { box(x ? 0.8 : 5, 6, z ? 0.8 : 5, wm, x, 8.4, z, g); });
+  for (let k = 0; k < 4; k++) [-1.8, 0, 1.8].forEach(o => { const [x, z] = [[o, 5.52], [5.52, o], [o, -5.52], [-5.52, o]][k]; box(k % 2 ? 0.06 : 0.7, 3.2, k % 2 ? 0.7 : 0.06, mat('#3a3a40'), x, 6, z, g); });
+  [[-4, -4], [4, -4], [4, 4], [-4, 4]].forEach(([x, z]) => { cyl(1.0, 1.0, 2.2, 12, wm, x, 12.5, z, g); const d = mesh(helmetGeo, GOLD, x, 13.6, z, g); d.scale.set(1.15, 1.3, 1.15); cross(g, x, 15.9, z, 0.9); });
+  cyl(3.6, 3.8, 4.4, 24, wm, 0, 13.6, 0, g); cyl(3.95, 3.95, 0.4, 24, mat('#f8f6f0'), 0, 15.9, 0, g);
+  const dome = mesh(helmetGeo, GOLD, 0, 16, 0, g); dome.scale.set(4.1, 4.6, 4.1);
+  cyl(0.45, 0.5, 1.4, 12, GOLD, 0, 24.7, 0, g); cross(g, 0, 25.3, 0, 1.6);
+}
+// ---------- Kotelnicheskaya Embankment Building ----------
+{
+  const g = new THREE.Group(); g.position.set(68, 0, 11); scene.add(g);
+  const c = facadeMat('#e6ddc9'), trim = mat('#d4c9b2');
+  mesh(facadeBox(28, 10, 8), c, 0, 5, 1, g); box(28.4, 0.5, 8.4, trim, 0, 10.2, 1, g);
+  [[-12.5, -4.5], [12.5, -4.5], [-12.5, 3.5], [12.5, 3.5]].forEach(([x, z]) => { mesh(facadeBox(3, 14, 3), c, x, 7, z, g); box(3.4, 0.4, 3.4, trim, x, 14.2, z, g); cyl(0.4, 0.8, 1.2, 8, trim, x, 15, z, g); mesh(new THREE.ConeGeometry(0.4, 3, 8), trim, x, 17, z, g); });
+  [[11, 11, 9], [9, 10, 8], [7, 8, 6.4], [5.4, 6, 5], [4, 5, 3.6]].reduce((y, [w, h, d], i) => {
+    mesh(facadeBox(w, h, d), c, 0, y + h / 2, i ? 0 : 0, g); box(w + 0.4, 0.45, d + 0.4, trim, 0, y + h + 0.2, 0, g);
+    if (i >= 2) [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) => box(0.5, 1.4, 0.5, trim, sx * w / 2, y + h + 0.9, sz * d / 2, g));
+    return y + h + 0.4;
+  }, 0);
+  cyl(1.2, 1.6, 2.4, 8, trim, 0, 43.4, 0, g); mesh(new THREE.ConeGeometry(0.9, 9, 8), mat('#d7cbb0', { flatShading: true }), 0, 49.1, 0, g);
+  const st = mesh(new THREE.ExtrudeGeometry(starShape(0.8, 0.34), { depth: 0.15, bevelEnabled: false }), GOLD, 0, 54.4, -0.07, g);
+}
+// ---------- Bolshoi Theatre ----------
+{
+  const g = new THREE.Group(); g.position.set(42, 0, -44); scene.add(g);
+  const c = facadeMat('#efe6d2'), pale = mat('#f6f1e6');
+  mesh(facadeBox(12, 9.5, 15), c, 0, 4.75, 0, g);
+  const r = mesh(hipGeo, ROOFS[2], 0, 9.5, 0, g); r.scale.set(12.2, 2.2, 15.2);
+  box(10, 1.2, 3.6, pale, 0, 0.6, 9.2, g);
+  for (let i = 0; i < 8; i++) cyl(0.32, 0.36, 7.4, 12, pale, -4.2 + i * 1.2, 4.9, 10.2, g);
+  box(10.4, 0.9, 3.4, pale, 0, 9.05, 9.2, g);
+  const tri = new THREE.Shape(); tri.moveTo(-5.2, 0); tri.lineTo(5.2, 0); tri.lineTo(0, 2); tri.lineTo(-5.2, 0);
+  mesh(new THREE.ExtrudeGeometry(tri, { depth: 3.4, bevelEnabled: false }), pale, 0, 9.5, 7.5, g);
+  const bronze = mat('#4c4636', { metalness: 0.5, roughness: 0.4 });
+  box(2.2, 0.8, 1.2, bronze, 0, 11.9, 9.4, g); for (let i = 0; i < 4; i++) box(0.2, 1.0, 0.8, bronze, -0.75 + i * 0.5, 12.6, 10.1, g); mesh(new THREE.CapsuleGeometry(0.2, 0.6, 2, 6), bronze, 0, 12.8, 9.2, g);
+}
+// ---------- House on the Embankment, south bank ----------
+{ const c = '#9a958f'; building(-76, -58, 38.5, 42.5, 9, c, { roof: ROOFS[2] }); building(-76, -72, 42.5, 54, 9, c, { roof: ROOFS[2] }); building(-62, -58, 42.5, 54, 9, c, { roof: ROOFS[2] }); building(-72, -62, 50, 54, 9, c, { roof: ROOFS[2] }); }
+
+// ---------- city fabric ----------
+// Kitai-gorod and the boulevards to the north-east
+{
+  const xs = [[33, 42], [44, 53], [55, 64], [66, 75], [77, 86], [88, 97]];
+  const zs = [[-53, -44], [-42, -33], [-31, -22], [-20, -11], [-9, -1]];
+  xs.forEach(([x0, x1]) => zs.forEach(([z0, z1]) => {
+    if (!free(x0, x1, z0, z1)) return;
+    if (rnd() < 0.12) { church((x0 + x1) / 2, (z0 + z1) / 2, pick(['#f3efe6', '#e9b9a4', '#efd88f']), pick([GOLD, tentGreen, STARRY])); return; }
+    split(x0, x1, 3.8, 6).forEach(([a, b]) => { building(a + 0.05, b - 0.05, z0, z0 + 4, pick([3, 4, 5, 6]), pick(WALLS)); building(a + 0.05, b - 0.05, z1 - 4, z1, pick([3, 4, 5, 6]), pick(WALLS)); });
+  }));
+  [[86, 97, 2, 17]].forEach(([x0, x1, z0, z1]) => split(z0, z1, 4, 6).forEach(([a, b]) => building(x0, x1, a + 0.05, b - 0.05, pick([4, 5, 6]), pick(WALLS))));
+}
+// Tverskoy side, west and north of the Kremlin
+{
+  const zs = [[-53, -44], [-42, -33], [-31, -22], [-20, -11], [-9, 0], [2, 15]];
+  for (let x0 = -89; x0 < 4; x0 += 11) zs.forEach(([z0, z1]) => {
+    const x1 = x0 + 9;
+    if (!free(x0, x1, z0, z1) || nearKremlin(x0, x1, z0, z1, 11)) return;
+    split(x0, x1, 3.8, 6).forEach(([a, b]) => { building(a + 0.05, b - 0.05, z0, z0 + 4, pick([4, 5, 6, 7]), pick(WALLS)); building(a + 0.05, b - 0.05, z1 - 4, z1, pick([4, 5, 6, 7]), pick(WALLS)); });
+  });
+}
+// Zamoskvorechye, low merchant houses and a church on every other corner
+{
+  for (let x0 = -89; x0 < 98; x0 += 10.5) [[38.5, 45.5], [47.5, 54.5]].forEach(([z0, z1]) => {
+    const x1 = x0 + 9;
+    if (!free(x0, x1, z0, z1) || (x0 < 18 && x1 > 10) || (x0 < -47 && x1 > -57)) return;
+    if (rnd() < 0.18) { church((x0 + x1) / 2, (z0 + z1) / 2 + 0.6, pick(['#f3efe6', '#e9b9a4', '#efd88f', '#cfe0d6']), pick([GOLD, tentGreen, STARRY, SILVER])); return; }
+    split(x0, x1, 3.5, 5).forEach(([a, b]) => building(a + 0.05, b - 0.05, z0, z1, pick([2, 2, 3, 3, 4]), pick(WALLS)));
+  });
+}
+
+// ---------- trees ----------
+{
+  const spots = [];
+  for (let i = 0; i < 140; i++) { const t = rnd(), k = range(1.5, 8.5); const [x, z] = westAt(t); spots.push([x - wn[0] * -k, z - wn[1] * -k, range(0.8, 1.2), 0]); }
+  for (let i = 0; i < 70; i++) { const x = range(23, 46), z = range(6, 19); if (Math.abs(x - 34) < 4 && z > 17) continue; spots.push([x, z, range(0.7, 1.05), 1]); }
+  for (let x = -88; x <= 98; x += 3.6) if (Math.abs(x - 14) > 6 && Math.abs(x + 52) > 6 && !(x > -78 && x < -56)) spots.push([x, 37.4, 0.75, 0]);
+  for (let i = 0; i < 18; i++) { const x = range(-24, 0), z = range(-20, 12); if (triDist(x, z) > 2) spots.push([x, z, 0.8, 0, KY]); }
+  const birchTrunk = mat('#ece8e0'), trunkM = mat('#5c4632');
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1.6, 5), new THREE.MeshStandardMaterial({ roughness: 0.9 }), spots.length);
+  const crownMat = snowable(new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), 0.45);
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), crownMat, spots.length);
+  const o = new THREE.Object3D(), col = new THREE.Color(), greens = ['#4e7d3c', '#5f8f45', '#3f6c35', '#6e9a4d', '#b39b3c'], birch = ['#8db35a', '#a3bf62', '#c9b24a'];
+  spots.forEach(([x, z, s, isBirch, y], i) => {
+    y = y || 0;
+    o.position.set(x, y + 0.8 * s * (isBirch ? 1.4 : 1), z); o.rotation.set(0, 0, 0); o.scale.set(s, s * (isBirch ? 1.6 : 1), s); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
+    trunks.setColorAt(i, col.set(isBirch ? '#ece8e0' : '#5c4632'));
+    o.position.set(x, y + (isBirch ? 2.9 : 2.1) * s, z); o.rotation.set(rnd(), rnd() * 3, 0); o.scale.set(s * (isBirch ? 0.9 : 1.2), s * (isBirch ? 1.6 : 1.45), s * (isBirch ? 0.9 : 1.2)); o.updateMatrix(); crowns.setMatrixAt(i, o.matrix);
+    crowns.setColorAt(i, col.set(pick(isBirch ? birch : greens)));
+  });
+  trunks.castShadow = crowns.castShadow = true; crowns.receiveShadow = true; scene.add(trunks, crowns);
+}
+// ---------- street lamps ----------
+const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc46b, emissiveIntensity: 0 });
+{
+  const spots = [];
+  for (let x = -88; x <= 98; x += 6) { if (Math.abs(x - 14) > 5 && Math.abs(x + 52) > 5) spots.push([x, 19.6], [x, 34.5]); }
+  for (let z = 21; z <= 33; z += 3) spots.push([10.4, z], [17.6, z], [-56.1, z], [-47.9, z]);
+  for (let z = -34; z <= 0; z += 6) spots.push([21, z]);
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.09, 3.2, 5), mat('#2d3530'), spots.length);
+  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 8, 6), lampMat, spots.length);
+  const o = new THREE.Object3D();
+  spots.forEach(([x, z], i) => { o.position.set(x, 1.6, z); o.updateMatrix(); poles.setMatrixAt(i, o.matrix); o.position.set(x, 3.3, z); o.updateMatrix(); heads.setMatrixAt(i, o.matrix); });
+  poles.castShadow = true; scene.add(poles, heads);
+}
+// ---------- distance: Moscow City towers to the west, Ostankino to the north ----------
+{
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(2200, 48), new THREE.MeshStandardMaterial({ color: 0x6e756e, roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -95; scene.add(ground);
+  const glassM = new THREE.MeshStandardMaterial({ color: 0x7f98ad, metalness: 0.5, roughness: 0.2, emissive: 0x9fc6ff, emissiveIntensity: 0 });
+  const cityG = new THREE.Group(); cityG.position.set(-430, -95, -70); scene.add(cityG);
+  [[0, 0, 22, 210], [26, 10, 18, 170], [-24, 14, 16, 150], [10, -26, 18, 190], [44, -12, 16, 130], [-40, -18, 14, 120], [-8, 34, 16, 140], [34, 34, 14, 110]].forEach(([x, z, w, h], i) => {
+    const m = mesh(new THREE.BoxGeometry(w, h, w, 1, 12, 1), glassM, x, h / 2, z, cityG, false);
+    if (i === 3) { const p = m.geometry.attributes.position; for (let k = 0; k < p.count; k++) { const a = (p.getY(k) / h + 0.5) * 1.6, X = p.getX(k), Z = p.getZ(k); p.setXYZ(k, X * Math.cos(a) - Z * Math.sin(a), p.getY(k), X * Math.sin(a) + Z * Math.cos(a)); } m.geometry.computeVertexNormals(); }
+  });
+  const ost = new THREE.Group(); ost.position.set(60, -95, -560); scene.add(ost);
+  const om = mat('#c9cdd0');
+  mesh(new THREE.CylinderGeometry(4, 16, 120, 10), om, 0, 60, 0, ost, false); mesh(new THREE.CylinderGeometry(9, 9, 6, 16), om, 0, 122, 0, ost, false);
+  mesh(new THREE.CylinderGeometry(1.2, 4, 90, 8), om, 0, 170, 0, ost, false); mesh(new THREE.CylinderGeometry(0.4, 1.2, 40, 6), mat('#c94c3c'), 0, 235, 0, ost, false);
+  window.__glassM = glassM;
+}
+// ---------- clouds ----------
+const cloudPivot = new THREE.Group(); scene.add(cloudPivot);
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+for (let i = 0; i < 11; i++) {
+  const c = new THREE.Group(), a = i / 11 * Math.PI * 2 + rnd(), r = range(60, 130);
+  c.position.set(Math.cos(a) * r + 4, range(70, 92), Math.sin(a) * r);
+  for (let k = 0; k < 6; k++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(range(3, 6.5), 1), cloudMat); s.position.set(range(-8, 8), range(-1, 2), range(-3, 3)); s.scale.y = 0.65; s.castShadow = true; c.add(s); }
+  cloudPivot.add(c);
+}
+// ---------- snow ----------
+const SNOW_N = 3200, snowGeo = new THREE.BufferGeometry(), snowPos = new Float32Array(SNOW_N * 3);
+for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = range(-92, 100); snowPos[i * 3 + 1] = range(-2, 95); snowPos[i * 3 + 2] = range(-58, 58); }
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.45, transparent: true, opacity: 0, depthWrite: false });
+const snowPts = new THREE.Points(snowGeo, snowMat); scene.add(snowPts);
+let snowOn = false, snowAmt = 0;
+
+// ---------- vehicles ----------
+function makeCar(color) { const g = new THREE.Group(); box(2.6, 0.7, 1.4, mat(color, { roughness: 0.45 }), 0, 0.55, 0, g); box(1.4, 0.55, 1.2, mat('#2a3640', { roughness: 0.3 }), -0.1, 1.15, 0, g); scene.add(g); return g; }
+function makeBoat(len) {
+  const g = new THREE.Group();
+  box(len, 0.8, 2.4, mat('#f4f4f0', { roughness: 0.5 }), 0, 0.2, 0, g);
+  box(len * 0.62, 0.8, 2.0, mat('#25384a', { roughness: 0.25 }), -len * 0.06, 1.0, 0, g);
+  box(len * 0.66, 0.12, 2.2, mat('#f4f4f0'), -len * 0.06, 1.46, 0, g);
+  box(len + 0.02, 0.18, 2.42, mat('#2f4f8a'), 0, 0.42, 0, g);
+  box(0.9, 0.7, 1.4, mat('#f4f4f0'), len * 0.3, 1.0, 0, g);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(g); return g;
+}
+
+// ---------- keyframe clips ----------
+const mixer = new THREE.AnimationMixer(scene);
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const Q = new THREE.Quaternion();
+function keyframe(obj, duration, fps, fn) {
+  const times = [], pos = [], quat = [], scl = [], n = Math.round(duration * fps);
+  for (let i = 0; i <= n; i++) {
+    const t = i / fps, s = fn(t); times.push(t); pos.push(s.p[0], s.p[1], s.p[2]);
+    Q.setFromAxisAngle(UP, s.yaw || 0); quat.push(Q.x, Q.y, Q.z, Q.w);
+    const k = s.s === undefined ? 1 : s.s; scl.push(k, k, k);
+  }
+  const clip = new THREE.AnimationClip('clip', duration, [new THREE.VectorKeyframeTrack('.position', times, pos), new THREE.QuaternionKeyframeTrack('.quaternion', times, quat), new THREE.VectorKeyframeTrack('.scale', times, scl)]);
+  const a = mixer.clipAction(clip, obj); a.play(); return a;
+}
+// river cruisers: out and back along the Moskva, turning at each end
+function cruise(obj, z, x0, x1, T, off) {
+  keyframe(obj, T, 8, t => {
+    t = (t + off) % T; const half = T / 2, turn = 3.5;
+    let x, yaw;
+    if (t < half) { x = x0 + ease(Math.min(1, t / (half - turn))) * (x1 - x0); yaw = t > half - turn ? Math.PI * (t - half + turn) / turn : 0; }
+    else { const tt = t - half; x = x1 - ease(Math.min(1, tt / (half - turn))) * (x1 - x0); yaw = Math.PI + (tt > half - turn ? Math.PI * (tt - half + turn) / turn : 0); }
+    return { p: [x, -2.55, z + Math.sin(t * 0.3) * 0.4], yaw };
+  });
+}
+cruise(makeBoat(9), 25.4, -82, 88, 80, 0);
+cruise(makeBoat(7), 28.6, -82, 88, 70, 30);
+cruise(makeBoat(6), 25.4, -82, 88, 76, 52);
+const CARS = ['#c8342c', '#f3f1ea', '#2f5d8a', '#1e1e22', '#9fb4c4', '#7a7f86', '#e2b33c', '#3d3d42'];
+[[18.4, 1], [19.4, -1], [18.4, 1], [19.4, -1], [35.1, 1], [36.1, -1], [35.1, 1]].forEach(([z, dir]) => {
+  const car = makeCar(pick(CARS)), T = range(16, 24), off = rnd() * T;
+  keyframe(car, T, 10, t => { const u = ((t + off) % T) / T, x = dir > 0 ? -92 + u * 192 : 100 - u * 192, edge = Math.min(x + 92, 100 - x); return { p: [x, 0.06, z], yaw: dir > 0 ? 0 : Math.PI, s: Math.min(1, edge / 2.5) }; });
+});
+[[13, 1], [15, -1], [-53, 1], [-51, -1]].forEach(([x, dir]) => {
+  const car = makeCar(pick(CARS)), T = range(8, 11), off = rnd() * T;
+  keyframe(car, T, 10, t => { const u = ((t + off) % T) / T, z = dir > 0 ? 21 + u * 34 : 55 - u * 34, edge = Math.min(z - 21, 55 - z); return { p: [x, 0.06, z], yaw: dir > 0 ? -Math.PI / 2 : Math.PI / 2, s: Math.min(1, edge / 2) }; });
+});
+// crows circling Ivan the Great
+{
+  const pivot = new THREE.Group(); scene.add(pivot);
+  const bm = new THREE.MeshBasicMaterial({ color: 0x16171c, side: THREE.DoubleSide });
+  for (let i = 0; i < 9; i++) {
+    const bird = new THREE.Group(), a = i / 9 * Math.PI * 2, r = range(8, 16);
+    bird.position.set(Math.cos(a) * r, range(24, 36), Math.sin(a) * r); bird.rotation.y = -a;
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.3, 0, 0, -0.3, 1.25, 0, -0.45], 3));
+    const L = new THREE.Mesh(wg, bm), R = new THREE.Mesh(wg, bm); R.scale.x = -1; L.name = 'L'; R.name = 'R'; bird.add(L, R); pivot.add(bird);
+    const ph = rnd() * 6, times = [], ql = [], qr = [], ax = new THREE.Vector3(0, 0, 1);
+    for (let k = 0; k <= 12; k++) { times.push(k / 12 * 0.8); const ang = Math.sin(k / 12 * Math.PI * 2 + ph) * 0.55; Q.setFromAxisAngle(ax, ang); ql.push(Q.x, Q.y, Q.z, Q.w); Q.setFromAxisAngle(ax, -ang); qr.push(Q.x, Q.y, Q.z, Q.w); }
+    mixer.clipAction(new THREE.AnimationClip('flap', 0.8, [new THREE.QuaternionKeyframeTrack('L.quaternion', times, ql), new THREE.QuaternionKeyframeTrack('R.quaternion', times, qr)]), bird).play();
+  }
+  keyframe(pivot, 30, 2, t => ({ p: [IVAN.x, 0, IVAN.z], yaw: -t / 30 * Math.PI * 2 }));
+}
+keyframe(cloudPivot, 280, 0.5, t => ({ p: [0, 0, 0], yaw: t / 280 * Math.PI * 2 }));
+
+// ---------- time of day ----------
+const TOD = {
+  day:   { top: '#6a9dcf', bot: '#dfe7ee', fog: '#d3dbe2', sun: '#fff4e2', sunI: 1.5, sunP: [60, 95, 75], hs: '#e1e8f2', hg: '#77705f', hI: 0.75, emi: 0, ruby: 0.45, glow: 0, stars: 0, lamp: 0, water: '#3b7280' },
+  dusk:  { top: '#33356a', bot: '#e9a07c', fog: '#c99a8a', sun: '#ffac76', sunI: 1.1, sunP: [-150, 32, 40], hs: '#f2c2ae', hg: '#3f3648', hI: 0.5, emi: 0.6, ruby: 1.6, glow: 0.6, stars: 0.15, lamp: 0.8, water: '#4a6483' },
+  night: { top: '#06070f', bot: '#1d1f3c', fog: '#14152a', sun: '#a5b6ff', sunI: 0.3, sunP: [70, 100, -80], hs: '#45508a', hg: '#131317', hI: 0.3, emi: 1.1, ruby: 3.2, glow: 1.3, stars: 0.85, lamp: 2.2, water: '#1a2c44' }
+};
+const cur = {}, tgt = {};
+function toState(p) { const o = {}; for (const k in p) o[k] = typeof p[k] === 'string' ? new THREE.Color(p[k]) : Array.isArray(p[k]) ? new THREE.Vector3().fromArray(p[k]) : p[k]; return o; }
+function lerpState(a, b, k) { for (const key in b) { const v = b[key]; if (v.isColor || v.isVector3) a[key].lerp(v, k); else a[key] += (v - a[key]) * k; } }
+const white = new THREE.Color(0xf4f7fa);
+function applyState(s) {
+  skyUniforms.top.value.copy(s.top); skyUniforms.bottom.value.copy(s.bot); scene.fog.color.copy(s.fog);
+  sun.color.copy(s.sun); sun.intensity = s.sunI; sun.position.copy(s.sunP).normalize().multiplyScalar(220).add(sun.target.position);
+  hemi.color.copy(s.hs); hemi.groundColor.copy(s.hg); hemi.intensity = s.hI;
+  facadeMats.forEach(m => m.emissiveIntensity = s.emi);
+  rubyMat.emissiveIntensity = s.ruby; garlandMat.emissiveIntensity = s.lamp * 1.3; window.__glassM.emissiveIntensity = s.glow * 0.25;
+  GOLD.emissive.setRGB(0.5, 0.35, 0.1); GOLD.emissiveIntensity = s.glow * 0.35;
+  starMat.opacity = s.stars * (1 - snowAmt * 0.8); lampMat.emissiveIntensity = s.lamp;
+  waters.forEach(w => w.m.color.copy(s.water));
+  cloudMat.color.setRGB(1, 1, 1).lerp(s.fog, 0.35);
+  snowables.forEach(o => o.m.color.copy(o.base).lerp(white, snowAmt * o.k));
+  snowMat.opacity = snowAmt * 0.9;
+}
+function setTod(name, instant) {
+  Object.assign(tgt, toState(TOD[name]));
+  if (instant) { Object.assign(cur, toState(TOD[name])); applyState(cur); }
+  document.querySelectorAll('[data-tod]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tod === name)));
+  document.getElementById('note').classList.toggle('off', name === 'day');
+}
+document.querySelectorAll('[data-tod]').forEach(b => b.addEventListener('click', () => setTod(b.dataset.tod)));
+setTod('dusk', true);
+
+// ---------- landmarks ----------
+const PLACES = [
+  { name: "St. Basil's Cathedral", note: '1561', at: [14.5, 20, 12.5], look: [14.5, 8, 12.5], cam: [26, 14, 28] },
+  { name: 'Spasskaya Tower', note: '71 m · 1491', at: [6, 27, 4], look: [6, 12, 4], cam: [30, 8, 18] },
+  { name: 'Ivan the Great Bell Tower', note: '81 m', at: [-8, 29, 1], look: [-10, 12, 2], cam: [24, 18, 32] },
+  { name: 'Kremlin Senate', note: '1787', at: [2.2, 17, -16], look: [-3, 6, -16], cam: [34, 18, 10] },
+  { name: 'Grand Kremlin Palace', note: '1849', at: [-26, 16, 11.8], look: [-26, 6, 11.8], cam: [6, 14, 36] },
+  { name: 'Red Square', note: '330 × 75 m', at: [14.5, 2, -12], look: [14.5, 1, -10], cam: [30, 30, 26] },
+  { name: "Lenin's Mausoleum", note: '1930', at: [9.8, 7, -16], look: [9.8, 2, -16], cam: [20, 8, 10] },
+  { name: 'GUM', note: '1893', at: [26, 15, -14], look: [26, 5, -14], cam: [-26, 14, 18] },
+  { name: 'State Historical Museum', note: '1883', at: [13, 18, -40], look: [13, 7, -40], cam: [8, 12, 34] },
+  { name: 'Zaryadye Park', note: '2017', at: [34, 3, 27], look: [34, 0, 18], cam: [22, 14, 26] },
+  { name: 'Bolshoi Theatre', note: '1825', at: [42, 15, -44], look: [42, 5, -42], cam: [14, 10, 30] },
+  { name: 'Christ the Saviour', note: '103 m', at: [-66, 29, 8], look: [-66, 12, 8], cam: [30, 14, 30] },
+  { name: 'Kotelnicheskaya Building', note: '176 m · 1952', at: [68, 58, 11], look: [68, 22, 11], cam: [-38, 18, 42] },
+  { name: 'Moskva River', note: '503 km', at: [-20, 1, 27], look: [-20, -2, 27], cam: [14, 14, 30] }
+];
+const labelsEl = document.getElementById('labels'), listEl = document.getElementById('places');
+let showLabels = true, fly = null;
+PLACES.forEach((p, i) => {
+  p.v = new THREE.Vector3().fromArray(p.at);
+  const l = document.createElement('div'); l.className = 'lbl'; l.textContent = p.name; l.addEventListener('click', () => flyTo(i)); labelsEl.appendChild(l); p.el = l;
+  const li = document.createElement('li'), b = document.createElement('button'); b.id = 'place-' + i;
+  const nm = document.createElement('b'), nt = document.createElement('span'); nm.textContent = p.name; nt.textContent = p.note; b.append(nm, nt);
+  b.addEventListener('click', () => flyTo(i)); li.appendChild(b); listEl.appendChild(li); p.btn = b;
+});
+function flyTo(i) {
+  const p = PLACES[i]; PLACES.forEach(q => q.btn.classList.toggle('active', q === p));
+  const look = new THREE.Vector3().fromArray(p.look);
+  fly = { t: 0, dur: reduceMotion ? 0.01 : 1.6, fromC: camera.position.clone(), fromT: controls.target.clone(), toT: look, toC: look.clone().add(new THREE.Vector3().fromArray(p.cam)) };
+  setRotate(false);
+}
+const vtmp = new THREE.Vector3();
+function updateLabels() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  PLACES.forEach(p => {
+    vtmp.copy(p.v).project(camera);
+    const vis = showLabels && vtmp.z < 1 && Math.abs(vtmp.x) < 1.05 && Math.abs(vtmp.y) < 1.05;
+    p.el.hidden = !vis;
+    if (vis) p.el.style.transform = `translate(${(vtmp.x * 0.5 + 0.5) * w}px, ${(-vtmp.y * 0.5 + 0.5) * h - 10}px) translate(-50%, -100%)`;
+  });
+}
+
+// ---------- controls ----------
+let playing = true;
+const playBtn = document.getElementById('btn-play');
+playBtn.addEventListener('click', () => {
+  playing = !playing; playBtn.setAttribute('aria-pressed', String(playing));
+  playBtn.querySelector('span').textContent = playing ? 'Pause' : 'Play';
+  playBtn.querySelector('svg').innerHTML = playing ? '<rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/>' : '<path d="M4 2.5v11l9.5-5.5z"/>';
+});
+const rotBtn = document.getElementById('btn-rotate');
+function setRotate(on) { controls.autoRotate = on; rotBtn.setAttribute('aria-pressed', String(on)); }
+setRotate(!reduceMotion);
+rotBtn.addEventListener('click', () => setRotate(!controls.autoRotate));
+const lblBtn = document.getElementById('btn-labels');
+lblBtn.addEventListener('click', () => { showLabels = !showLabels; lblBtn.setAttribute('aria-pressed', String(showLabels)); });
+const snowBtn = document.getElementById('btn-snow');
+snowBtn.addEventListener('click', () => { snowOn = !snowOn; snowBtn.setAttribute('aria-pressed', String(snowOn)); });
+controls.addEventListener('start', () => { fly = null; });
+function resize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < 720 ? 52 : 40; camera.updateProjectionMatrix(); }
+window.addEventListener('resize', resize); resize();
+if (window.innerWidth < 720) camera.position.set(150, 115, 175);
+
+// ---------- loop ----------
+const clock = new THREE.Clock(); let wt = 0;
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) { mixer.update(dt); wt += dt; }
+  snowAmt += ((snowOn ? 1 : 0) - snowAmt) * Math.min(1, dt * 0.8);
+  lerpState(cur, tgt, Math.min(1, dt * 2.2)); applyState(cur);
+  waters.forEach(w => {
+    const pa = w.g.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const x = w.base[i * 3] + w.ox, z = w.base[i * 3 + 2] + w.oz; pa.array[i * 3 + 1] = Math.sin(x * 0.35 + wt * 1.4) * 0.07 + Math.cos(z * 0.8 + x * 0.15 - wt * 1.0) * 0.05; }
+    pa.needsUpdate = true; w.g.computeVertexNormals();
+  });
+  if (snowAmt > 0.01 && playing) {
+    for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3 + 1] -= dt * (5 + (i % 7)); snowPos[i * 3] += Math.sin(wt + i) * dt * 0.6; if (snowPos[i * 3 + 1] < -2) snowPos[i * 3 + 1] = 95; }
+    snowGeo.attributes.position.needsUpdate = true;
+  }
+  snowPts.visible = snowAmt > 0.01;
+  if (fly) { fly.t += dt; const k = ease(Math.min(1, fly.t / fly.dur)); camera.position.lerpVectors(fly.fromC, fly.toC, k); controls.target.lerpVectors(fly.fromT, fly.toT, k); if (fly.t >= fly.dur) fly = null; }
+  controls.update(); renderer.render(scene, camera); updateLabels();
+  requestAnimationFrame(frame);
+}
+document.getElementById('loading').remove();
+frame();
+})();
+</script>
+
+</html>
