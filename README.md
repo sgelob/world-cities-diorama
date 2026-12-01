@@ -23,3 +23,7 @@ Each city is a single self-contained HTML file. Open [`index.html`](index.html) 
 ## Notes
 
 The layouts are simplified and compressed so a whole centre fits on one island: distances are shortened, some streets are straightened, and heights are scaled for legibility. The models are stylised impressions of the landmarks, not surveys.
+
+## License
+
+[MIT](LICENSE). three.js is also MIT-licensed and is loaded from a CDN, not bundled.
